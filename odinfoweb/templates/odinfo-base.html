@@ -12,6 +12,28 @@
   /* Base typography */
   html,body,h1,h2,h3,h4,h5 {font-family: "Source Sans Pro", sans-serif}
 
+  /* Page layout: the sidebar is 300px wide and collapses below 993px (W3.CSS large breakpoint) */
+  .od-main { margin-top: 43px; padding-top: 15px; }
+  .od-fit { max-width: 80%; }
+  /* Stacking order: top bar, sidebar, overlay, FixedHeader (101) */
+  #myTopBar { z-index: 120 !important; }
+  #mySidebar { display: none; z-index: 110 !important; }
+  #myOverlay { z-index: 105; }
+  html.od-nav-open #mySidebar { display: block; }
+  @media (min-width: 993px) {
+    html.od-nav-open .od-main { margin-left: 300px; }
+  }
+  @media (max-width: 992px) {
+    .od-fit { max-width: 100%; }
+    .od-doc { padding: 16px; }
+    html.od-nav-open #myOverlay { display: block; }
+  }
+
+  #odTip {
+    display: none; position: fixed; z-index: 130; background: #000; color: #fff;
+    padding: 6px 10px; max-width: min(80vw, 320px); font-size: 0.9em; border-radius: 4px;
+  }
+
   /* Table cell status indicators */
   td.stale { background-color: orange; color: white; }
   td.invalid { background-color: red; color: white; }
@@ -35,6 +57,7 @@
 
   /* Scrollable table container with sticky header and hidden scrollbar */
   .od-table-container {
+    isolation: isolate;
     overflow: auto;
     max-height: calc(100vh - 150px);
     scrollbar-width: none;
@@ -42,6 +65,37 @@
   }
   .od-table-container::-webkit-scrollbar {
     display: none;
+  }
+  @media (max-width: 992px) {
+    .od-table-container {
+      scrollbar-width: auto;
+      -ms-overflow-style: auto;
+    }
+    .od-panel label { display: inline-block; padding: 8px 0; }
+    .od-panel input[type=checkbox], .od-panel input[type=radio] { width: 20px; height: 20px; vertical-align: middle; }
+    .od-panel input[type=number], .od-panel select { min-height: 40px; }
+    .dt-button-collection .dt-button { padding: 12px 16px !important; }
+    html.od-panel-hidden .od-panel { display: none; }
+    html.od-panel-hidden .od-table-container { max-height: calc(100vh - 70px); }
+    .od-table-container::-webkit-scrollbar {
+      display: block;
+      height: 10px;
+    }
+    .od-table-container::-webkit-scrollbar-thumb {
+      background-color: #9e9e9e;
+    }
+    /* !important: DataTables sets position: relative on sortable headers */
+    .od-freeze td:first-child, .od-freeze th:first-child {
+      position: sticky !important;
+      left: 0;
+      background-color: inherit;
+      max-width: 40vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .od-freeze td:first-child { z-index: 1; }
+    .od-freeze th:first-child { z-index: 3 !important; }
   }
   #mainContentTable thead th {
     position: sticky;
@@ -98,6 +152,14 @@
 <link rel="stylesheet" href="https://cdn.datatables.net/fixedheader/3.4.0/css/fixedHeader.dataTables.min.css"/>
 <script src="https://cdn.datatables.net/fixedheader/3.4.0/js/dataTables.fixedHeader.min.js"></script>
 <script>
+  function columnIndex(tableSelector, cssClass) {
+    const index = $(tableSelector + ' thead th').index($(tableSelector + ' thead th.' + cssClass));
+    if (index < 0) {
+      throw new Error('No column with class ' + cssClass + ' in ' + tableSelector);
+    }
+    return index;
+  }
+
   // Gives the follower table the column order and column choice of the main table, now and on every change.
   function followColumns(main, follower) {
     function copy() {
@@ -114,19 +176,25 @@
   }
 </script>
 {% endif %}
+<script>
+  const OD_WIDE_SCREEN = window.matchMedia('(min-width: 993px)');
+  if (OD_WIDE_SCREEN.matches && localStorage.getItem('od-nav-open') !== '0') {
+    document.documentElement.classList.add('od-nav-open');
+  }
+</script>
 {% block extrascripts %}{% endblock %}
 </head>
 <body class="w3-dark-grey">
 
 <!-- Top container -->
-<div class="w3-bar w3-top w3-black w3-large" style="z-index:4">
+<div class="w3-bar w3-top w3-black w3-large" id="myTopBar">
   OD Info
-  <button class="w3-bar-item w3-button w3-hide-large w3-hover-none w3-hover-text-light-grey" onclick="w3_open();"><i class="fa fa-bars"></i>  Menu</button>
+  <button class="w3-bar-item w3-button w3-hover-none w3-hover-text-light-grey" onclick="toggleSidebar();"><i class="fa fa-bars" title="Menu"></i>  </button>
   <span class="w3-bar-item w3-right"><img src="https://www.opendominion.net/favicon-32x32.png" alt="OD Icon"/></span>
 </div>
 
 <!-- Sidebar/menu -->
-<nav class="w3-sidebar w3-collapse w3-dark-grey w3-animate-left" style="z-index:3;width:300px;" id="mySidebar"><br>
+<nav class="w3-sidebar w3-dark-grey w3-animate-left" style="width:300px;" id="mySidebar"><br>
   <div class="w3-container">
     <h5>Dashboard</h5>
     {% if current_user.is_authenticated %}
@@ -142,7 +210,6 @@
     {% endif %}
   </div>
   <div class="w3-bar-block">
-    <a href="#" class="w3-bar-item w3-button w3-padding-16 w3-hide-large w3-dark-grey w3-hover-black" onclick="w3_close()" title="close menu"><i class="fa fa-remove fa-fw"></i>  Close Menu</a>
     <a href="{{ url_for('overview') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'overview' %}w3-blue{% endif %}"><i class="fa fa-users fa-fw"></i>  Overview</a>
     <a href="{{ url_for('towncrier') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'towncrier' %}w3-blue{% endif %}"><i class="fa fa-bell fa-fw"></i>  Town Crier</a>
     <a href="{{ url_for('nw_tracker') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'nw_tracker' %}w3-blue{% endif %}"><i class="fa fa-bank fa-fw"></i>  Networth Tracker</a>
@@ -168,10 +235,10 @@
 </nav>
 
 <!-- Overlay effect when opening sidebar on small screens -->
-<div class="w3-overlay w3-hide-large w3-animate-opacity" onclick="w3_close()" style="cursor:pointer" title="close side menu" id="myOverlay"></div>
+<div class="w3-overlay w3-animate-opacity" onclick="toggleSidebar()" style="cursor:pointer" title="close side menu" id="myOverlay"></div>
 
 <!-- !PAGE CONTENT! -->
-<div class="w3-main" style="margin-left:300px;margin-top:43px;padding-top:15px;">
+<div class="w3-main od-main">
   <!-- Error Display -->
   {% if error %}
   <div class="w3-container">
@@ -205,27 +272,53 @@
 </div>
 
 <script>
-// Get the Sidebar
-var mySidebar = document.getElementById("mySidebar");
-
-// Get the DIV with overlay effect
-var overlayBg = document.getElementById("myOverlay");
-
-// Toggle between showing and hiding the sidebar, and add overlay effect
-function w3_open() {
-  if (mySidebar.style.display === 'block') {
-    mySidebar.style.display = 'none';
-    overlayBg.style.display = "none";
-  } else {
-    mySidebar.style.display = 'block';
-    overlayBg.style.display = "block";
+function toggleSidebar() {
+  const open = document.documentElement.classList.toggle('od-nav-open');
+  if (OD_WIDE_SCREEN.matches) {
+    localStorage.setItem('od-nav-open', open ? '1' : '0');
   }
 }
 
-// Close the sidebar with the close button
-function w3_close() {
-  mySidebar.style.display = "none";
-  overlayBg.style.display = "none";
+const OD_TOUCH = window.matchMedia('(hover: none)');
+const OD_TIP = document.createElement('div');
+OD_TIP.id = 'odTip';
+document.body.appendChild(OD_TIP);
+document.addEventListener('click', function (event) {
+  OD_TIP.style.display = 'none';
+  if (!OD_TOUCH.matches) {
+    return;
+  }
+  const source = event.target.closest('.od-main [title]');
+  if (!source || event.target.closest('a, button, input, select, textarea')) {
+    return;
+  }
+  OD_TIP.textContent = source.title;
+  OD_TIP.style.display = 'block';
+  const rect = source.getBoundingClientRect();
+  const below = rect.bottom + 6;
+  OD_TIP.style.top = (below + OD_TIP.offsetHeight < window.innerHeight
+    ? below : rect.top - OD_TIP.offsetHeight - 6) + 'px';
+  OD_TIP.style.left = Math.min(Math.max(8, rect.left), window.innerWidth - OD_TIP.offsetWidth - 8) + 'px';
+});
+document.addEventListener('scroll', function () {
+  OD_TIP.style.display = 'none';
+}, true);
+
+const OD_PANEL = document.querySelector('.od-panel');
+if (OD_PANEL) {
+  document.addEventListener('scroll', function (event) {
+    const container = event.target;
+    if (OD_WIDE_SCREEN.matches || !container.classList || !container.classList.contains('od-table-container')) {
+      return;
+    }
+    const classes = document.documentElement.classList;
+    if (container.scrollTop === 0) {
+      classes.remove('od-panel-hidden');
+    } else if (container.scrollTop > 40
+        && container.scrollHeight - container.clientHeight > OD_PANEL.offsetHeight + 40) {
+      classes.add('od-panel-hidden');
+    }
+  }, true);
 }
 
 // An update can wait up to a minute for the OpenDominion API rate limit

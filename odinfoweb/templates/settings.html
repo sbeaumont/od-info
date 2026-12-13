@@ -34,6 +34,10 @@
       <button type="submit" class="w3-button w3-dark-grey">Save</button>
     </form>
 
+    <h3 style="margin-top: 40px;">Profiler</h3>
+    <p>Measures how long each request takes, to find out why a page is slow.</p>
+    <a href="{{ url_for('profiler_page') }}" class="w3-button w3-border w3-dark-grey">Open the profiler</a>
+
     <h3 style="margin-top: 40px;">Reset Database</h3>
     <p>This deletes all data in all tables and creates the tables again. You cannot undo this.</p>
     <form method="POST" action="{{ url_for('reset') }}"

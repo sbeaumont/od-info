@@ -29,7 +29,7 @@
                 </select>
             </label>
             <label>Min range
-                <input type="number" name="min_range" class="submit-on-change" value="{{ min_range|int }}" min="0" max="{{ max_range }}" style="width: 60px; padding: 2px 4px;">%
+                <input type="number" name="min_range" class="submit-on-blur" value="{{ min_range|int }}" min="0" max="{{ max_range }}" style="width: 60px; padding: 2px 4px;">%
             </label>
             <label title="Adds {{ daily_land_bonus }} acres to the defender from the tick you pick.">
                 <input type="checkbox" id="land-bonus" {% if land_bonus_tick is not none %}checked{% endif %}>
@@ -43,8 +43,9 @@
             </label>
             <label title="The DP left at home after you send now. Training and returning units still add to it at later ticks. Empty means no send.">
                 Home DP
-                <input type="number" name="home_dp" class="submit-on-change" value="{{ home_dp if home_dp is not none else '' }}" min="0" style="width: 90px; padding: 2px 4px;">
+                <input type="number" name="home_dp" class="submit-on-blur" value="{{ home_dp if home_dp is not none else '' }}" min="0" style="width: 90px; padding: 2px 4px;">
             </label>
+            <button type="submit" class="w3-button w3-border w3-small">Recalculate</button>
             <a href="{{ url_for('threats_explained') }}" style="font-size: 0.8em; color: #aaa;">how it works</a>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
@@ -118,6 +119,11 @@
     const form = document.getElementById('threat-form');
     document.querySelectorAll('.submit-on-change').forEach(input => {
         input.addEventListener('change', () => form.submit());
+    });
+    document.querySelectorAll('.submit-on-blur').forEach(input => {
+        input.addEventListener('blur', () => {
+            if (input.value !== input.defaultValue) form.submit();
+        });
     });
     document.getElementById('land-bonus').addEventListener('change', function() {
         document.getElementById('land-bonus-tick').disabled = !this.checked;

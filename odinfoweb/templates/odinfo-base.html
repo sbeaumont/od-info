@@ -225,8 +225,7 @@
     <a href="{{ url_for('stats') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'stats' %}w3-blue{% endif %}"><i class="fa fa-history fa-fw"></i>  Award Stats</a>
     <a href="{{ url_for('about') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint in ('about', 'philosophy', 'op_explained') %}w3-blue{% endif %}"><i class="fa fa-info-circle fa-fw"></i>  About</a>
     {% if current_user.is_admin %}
-      <a href="{{ url_for('settings') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint in ('settings', 'reset') %}w3-blue{% endif %}"><i class="fa fa-cog fa-fw"></i> Settings</a>
-      <a href="{{ url_for('profiler_page') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'profiler_page' %}w3-blue{% endif %}"><i class="fa fa-tachometer fa-fw"></i> Profile</a>
+      <a href="{{ url_for('settings') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint in ('settings', 'reset', 'profiler_page') %}w3-blue{% endif %}"><i class="fa fa-cog fa-fw"></i> Settings</a>
     {% endif %}
     <!--a href="#" class="w3-bar-item w3-button w3-padding"><i class="fa fa-bell fa-fw"></i>  News</a>
     <a href="#" class="w3-bar-item w3-button w3-padding"><i class="fa fa-bank fa-fw"></i>  General</a>

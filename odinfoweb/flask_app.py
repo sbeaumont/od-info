@@ -102,6 +102,7 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 
 db.init_app(app)
 profiler = Profiler(Path(executable_path(INSTANCE_DIR)))
+profiler.set_mode('off')
 with app.app_context():
     db.create_all()
     profiler.attach(db.engine)

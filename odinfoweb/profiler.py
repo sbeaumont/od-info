@@ -1,19 +1,23 @@
 """
-Request profiler: the time and the database queries of the latest requests of this process.
+Request profiler: the time, the database queries and the Python functions of the latest requests of all workers.
 """
 
 import cProfile
+import json
 import os
 import pstats
 import re
+import sqlite3
 import time
-from collections import deque
+from contextlib import closing
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+MODES = ('off', 'requests', 'python')
 HISTORY_SIZE = 300
 TOP_FUNCTIONS = 30
 LIST_PARAMETERS = re.compile(r'\((?:\?|%s)(?:, ?(?:\?|%s))+\)')
@@ -43,6 +47,7 @@ class RequestRecord:
     path: str
     started: float
     query: str = ''
+    worker: int = 0
     status: int | None = None
     seconds: float = 0.0
     queries: dict[str, QueryStats] = field(default_factory=dict)
@@ -124,9 +129,9 @@ def record_text(record: RequestRecord) -> str:
 
 
 def overview_text(summaries: list[PathSummary], records: list[RequestRecord], row_counts: dict[str, int],
-                  window_hours: int, python_profiling: bool) -> str:
+                  window_hours: int, mode: str) -> str:
     """The paths, the latest requests and the table sizes as plain text, to paste into a chat."""
-    lines = [f'Ops window {window_hours} hours, Python profiling {"on" if python_profiling else "off"}', '',
+    lines = [f'Ops window {window_hours} hours, profiling mode {mode}', '',
              'Paths:', '  requests  average s  slowest s  database s  queries  path']
     lines += [f'  {s.count:8d}  {s.average_seconds:9.3f}  {s.slowest_seconds:9.3f}  {s.average_db_seconds:10.3f}  '
               f'{s.average_queries:7.0f}  {s.path}' for s in summaries]
@@ -137,20 +142,95 @@ def overview_text(summaries: list[PathSummary], records: list[RequestRecord], ro
     return '\n'.join(lines)
 
 
+class RequestStore:
+    """The recorded requests of every worker, in one SQLite file."""
+
+    def __init__(self, path: Path, size: int):
+        self._path = path
+        self._size = size
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self._path, timeout=10)
+        connection.execute('CREATE TABLE IF NOT EXISTS requests ('
+                           'number INTEGER PRIMARY KEY AUTOINCREMENT, summary TEXT NOT NULL, functions TEXT NOT NULL)')
+        return connection
+
+    def add(self, record: RequestRecord):
+        """Store a request and drop the oldest ones beyond the size."""
+        summary = {'method': record.method, 'path': record.path, 'query': record.query, 'worker': record.worker,
+                   'status': record.status, 'seconds': record.seconds,
+                   'queries': {statement: asdict(stats) for statement, stats in record.queries.items()}}
+        functions = {'slowest_total': [asdict(f) for f in record.slowest_total],
+                     'slowest_own': [asdict(f) for f in record.slowest_own]}
+        with closing(self._connect()) as connection, connection:
+            connection.execute('INSERT INTO requests (summary, functions) VALUES (?, ?)',
+                               (json.dumps(summary), json.dumps(functions)))
+            connection.execute('DELETE FROM requests WHERE number <= (SELECT MAX(number) FROM requests) - ?',
+                               (self._size,))
+
+    @staticmethod
+    def _record(number: int, summary: str, functions: str | None = None) -> RequestRecord:
+        data = json.loads(summary)
+        queries = {statement: QueryStats(**stats) for statement, stats in data.pop('queries').items()}
+        record = RequestRecord(number, started=0.0, queries=queries, **data)
+        if functions:
+            tables = json.loads(functions)
+            record.slowest_total = [FunctionStats(**f) for f in tables['slowest_total']]
+            record.slowest_own = [FunctionStats(**f) for f in tables['slowest_own']]
+        return record
+
+    def recent(self) -> list[RequestRecord]:
+        """The stored requests without their function tables, newest first."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute('SELECT number, summary FROM requests ORDER BY number DESC').fetchall()
+        return [self._record(number, summary) for number, summary in rows]
+
+    def get(self, number: int) -> RequestRecord | None:
+        with closing(self._connect()) as connection:
+            row = connection.execute('SELECT number, summary, functions FROM requests WHERE number = ?',
+                                     (number,)).fetchone()
+        return self._record(*row) if row else None
+
+    def clear(self):
+        with closing(self._connect()) as connection, connection:
+            connection.execute('DELETE FROM requests')
+
+
 class Profiler:
-    def __init__(self):
-        self.python_profiling = False
-        self._records: deque[RequestRecord] = deque(maxlen=HISTORY_SIZE)
+    """Records requests while its mode is not off. The mode and the requests live in files that all workers share."""
+
+    def __init__(self, directory: Path, history_size: int = HISTORY_SIZE):
+        self._mode_file = directory / 'profiler_mode'
+        self._store = RequestStore(directory / 'profiler.sqlite', history_size)
         self._current: ContextVar[RequestRecord | None] = ContextVar('profiled_request', default=None)
         self._query_started: ContextVar[float] = ContextVar('query_started')
-        self._counter = 0
+
+    @property
+    def mode(self) -> str:
+        """The profiling mode of all workers: off while there is no mode file."""
+        try:
+            mode = self._mode_file.read_text().strip()
+        except FileNotFoundError:
+            return 'off'
+        if mode not in MODES:
+            raise ValueError(f'Unknown profiler mode {mode!r} in {self._mode_file}')
+        return mode
+
+    def set_mode(self, mode: str):
+        if mode not in MODES:
+            raise ValueError(f'Unknown profiler mode {mode!r}, the modes are {MODES}')
+        if mode == 'off':
+            self._mode_file.unlink(missing_ok=True)
+        else:
+            self._mode_file.write_text(mode)
 
     def attach(self, engine: Engine):
         event.listen(engine, 'before_cursor_execute', self._before_query)
         event.listen(engine, 'after_cursor_execute', self._after_query)
 
     def _before_query(self, conn, cursor, statement, parameters, context, executemany):
-        self._query_started.set(time.perf_counter())
+        if self._current.get() is not None:
+            self._query_started.set(time.perf_counter())
 
     def _after_query(self, conn, cursor, statement, parameters, context, executemany):
         record = self._current.get()
@@ -161,15 +241,20 @@ class Profiler:
         stats.seconds += time.perf_counter() - self._query_started.get()
 
     def begin(self, method: str, path: str, query: str = ''):
-        self._counter += 1
-        record = RequestRecord(self._counter, method, path, time.perf_counter(), query)
-        if self.python_profiling:
+        mode = self.mode
+        if mode == 'off':
+            return
+        record = RequestRecord(0, method, path, time.perf_counter(), query, os.getpid())
+        self._current.set(record)
+        if mode == 'python':
             record.python_profile = cProfile.Profile()
             record.python_profile.enable()
-        self._current.set(record)
 
     def end(self, status: int):
         record = self._current.get()
+        if record is None:
+            return
+        self._current.set(None)
         if record.python_profile:
             record.python_profile.disable()
         record.status = status
@@ -177,20 +262,19 @@ class Profiler:
         if record.python_profile:
             record.slowest_total, record.slowest_own = slowest_functions(record.python_profile)
             record.python_profile = None
-        self._records.append(record)
-        self._current.set(None)
+        self._store.add(record)
 
     def records(self) -> list[RequestRecord]:
-        """The recorded requests, newest first."""
-        return list(reversed(self._records))
+        """The recorded requests of all workers, newest first."""
+        return self._store.recent()
 
     def record(self, number: int) -> RequestRecord | None:
-        return next((record for record in self._records if record.number == number), None)
+        return self._store.get(number)
 
     def summaries(self) -> list[PathSummary]:
         """One summary per path, the one with the highest average time first."""
         by_path: dict[str, list[RequestRecord]] = {}
-        for record in self._records:
+        for record in self._store.recent():
             by_path.setdefault(record.path, []).append(record)
         summaries = [PathSummary(path,
                                  len(records),
@@ -202,4 +286,4 @@ class Profiler:
         return sorted(summaries, key=lambda s: s.average_seconds, reverse=True)
 
     def clear(self):
-        self._records.clear()
+        self._store.clear()

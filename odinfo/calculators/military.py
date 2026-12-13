@@ -3,6 +3,7 @@ from functools import cached_property
 from math import trunc, isclose
 
 from odinfo.domain.domainhelper import range_limit
+from odinfo.domain.military import Military
 from odinfo.domain.models import Dominion
 from odinfo.domain.refdata import MIN_RANGE, Race
 from odinfo.domain.refdata import GT_DEFENSE_FACTOR, GN_OFFENSE_BONUS, TEMPLE_BONUS_PER_PERC, Unit, Spells, MAX_TEMPLE_BONUS
@@ -12,12 +13,14 @@ from odinfo.domain.refdata import UNITS_PER_BOAT, BOATS_PER_DOCK, BOATS_PER_DOCK
 from odinfo.timeutils import current_od_time, truncate_to_tick
 
 class MilitaryCalculator(object):
-    def __init__(self, dom: Dominion, tick: int | None = None, versus_realm: int | None = None):
+    def __init__(self, dom: Dominion, tick: int | None = None, versus_realm: int | None = None,
+                 military: Military | None = None):
         """A calculator on the paid military of a dominion, or on its military home at a tick from now, with the
-        OP bonuses against the versus realm."""
+        OP bonuses against the versus realm. A given military is used as the military at that tick."""
         self.dom = dom
         self.tick = tick
         self.versus_realm = versus_realm
+        self._military = military
         self.race = Race(dom, dom.race)
         self.navy = dom.navy
         self.spells = None
@@ -31,6 +34,8 @@ class MilitaryCalculator(object):
 
     @cached_property
     def military(self):
+        if self._military is not None:
+            return self._military
         return self.dom.military if self.tick is None else self.dom.military.at(self.tick)
 
     def unit_type(self, unit_nr: int) -> Unit:

@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 from odinfo.calculators.military import MilitaryCalculator
 from odinfo.domain.domainhelper import in_range, range_limit
+from odinfo.domain.military import Military
 from odinfo.domain.models import Dominion
 
 
@@ -14,13 +15,17 @@ class Contender:
     mc: MilitaryCalculator
     home_dp: int | None = None
     versus_mcs: dict[int, MilitaryCalculator] = field(default_factory=dict, repr=False)
+    war_bonuses: dict[tuple[int, int], float] = field(default_factory=dict, repr=False)
 
     def mc_versus(self, realm: int) -> MilitaryCalculator:
         """The calculator with the OP bonuses against the realm, kept once made."""
         if realm not in self.versus_mcs:
             # Most realms are not at war, and a calculator per realm makes every 5/4 send again
-            at_war = MilitaryCalculator.war_bonus_against(self.mc.dom, realm, self.mc.tick)
-            self.versus_mcs[realm] = MilitaryCalculator(self.mc.dom, self.mc.tick, realm) if at_war else self.mc
+            realms = (self.realm, realm)
+            if realms not in self.war_bonuses:
+                self.war_bonuses[realms] = MilitaryCalculator.war_bonus_against(self.mc.dom, realm, self.mc.tick)
+            self.versus_mcs[realm] = (MilitaryCalculator(self.mc.dom, self.mc.tick, realm, self.mc.military)
+                                      if self.war_bonuses[realms] else self.mc)
         return self.versus_mcs[realm]
 
     @property
@@ -71,11 +76,16 @@ class Strike:
         return None if self.triggered_op is None else self.triggered_op - self.triggered_dp
 
 
-def contenders_at(doms: list[Dominion], tick: int, invasions: dict[int, list]) -> list[Contender]:
-    """A contender at the tick for every dominion that has a military, with invasions keyed by attacker."""
+def contenders_at(doms: list[Dominion], tick: int, invasions: dict[int, list],
+                  militaries: dict[int, Military]) -> list[Contender]:
+    """A contender at the tick for every dominion with a military, with invasions keyed by attacker.
+
+    The war bonus depends on the two realms only, so the contenders of a tick share it."""
+    war_bonuses = {}
     return [Contender(dom.code, dom.realm, dom.land_at(tick, invasions.get(dom.code, [])),
-                      MilitaryCalculator(dom, tick))
-            for dom in doms if dom.military]
+                      MilitaryCalculator(dom, tick, military=militaries[dom.code].at(tick)),
+                      war_bonuses=war_bonuses)
+            for dom in doms if dom.code in militaries]
 
 
 def threats_to(attacker: Contender, contenders: list[Contender], min_range: float,

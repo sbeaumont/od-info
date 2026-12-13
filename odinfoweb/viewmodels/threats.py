@@ -98,14 +98,15 @@ def build_threats_vm(dominions: list[Dominion], events: list[TownCrier], defende
             invasions[event.origin].append(event)
         if event.event_type in ATTACK_EVENTS:
             sends[event.origin].append(event)
-    if not next(dom for dom in dominions if dom.code == defender_code).military:
+    militaries = {dom.code: military for dom in dominions if (military := dom.military)}
+    if defender_code not in militaries:
         raise ODInfoException(f"{names[defender_code]} has no CS or BS, so there is no military to defend with. "
                               f"Realmies who do not share advisors have no ops.")
     ticks = range(BUILD_TICKS + 1)
     strikes_per_tick, out_of_range_per_tick, contenders_per_tick, defenders = [], [], [], []
     dp_now = None
     for tick in ticks:
-        contenders = contenders_at(dominions, tick, invasions)
+        contenders = contenders_at(dominions, tick, invasions, militaries)
         defender = {c.code: c for c in contenders}[defender_code]
         if dp_now is None:
             dp_now = defender.mc.dp
@@ -131,7 +132,7 @@ def build_threats_vm(dominions: list[Dominion], events: list[TownCrier], defende
         cells = [threat_cell(per_tick[tick][code], names, potential_margin) if code in per_tick[tick]
                  else ThreatCellVM(None, 'out', '') for tick in ticks]
         war_bonus = max(strikes[code].war_bonus for strikes in per_tick if code in strikes)
-        back_at = dom.military.back_at
+        back_at = militaries[code].back_at
         sent = latest_send_after_bs(dom, sends[code])
         for tick, cell in enumerate(cells):
             if cell.margin is None:

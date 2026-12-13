@@ -36,7 +36,8 @@ class ThreatsTestCase(unittest.TestCase):
 
     def contenders(self, *doms):
         self.session.flush()
-        return {c.code: c for c in contenders_at(list(doms), 0, {})}
+        militaries = {dom.code: military for dom in doms if (military := dom.military)}
+        return {c.code: c for c in contenders_at(list(doms), 0, {}, militaries)}
 
     @staticmethod
     def strike(attacker, defender, contenders):

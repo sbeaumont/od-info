@@ -1,4 +1,5 @@
 from datetime import timedelta
+from functools import cached_property
 from math import inf
 
 from odinfo.domain.refdata import BARRACKS_SPY_FUZZ, MIN_TRAINING_TICKS
@@ -183,14 +184,19 @@ class Military(object):
         later = [arrival for arrival in arrivals if arrival > 0]
         return max(later) if later else None
 
+    @cached_property
+    def bs_start(self) -> tuple:
+        """The last BS, the BS ops of its tick, its age and the starting point refined from them: the same at every tick."""
+        last_bs = self.dom.last_barracks
+        bs_list = barracks_spies_in_tick(self.dom, last_bs.timestamp)
+        return (last_bs, bs_list, ticks_since(last_bs.timestamp), *self.starting_point(bs_list))
+
     def at(self, tick: int) -> 'Military':
         """The units home at a tick from now, refined from the BS ops of the last BS tick."""
-        last_bs = self.dom.last_barracks
-        if not last_bs:
+        if not self.dom.last_barracks:
             return self
-        bs_list = barracks_spies_in_tick(self.dom, last_bs.timestamp)
-        refined_home, returning, from_tick = self.starting_point(bs_list)
-        elapsed = ticks_since(last_bs.timestamp) + tick
+        last_bs, bs_list, bs_age, refined_home, returning, from_tick = self.bs_start
+        elapsed = bs_age + tick
         arrived_returning = self.arrived_returning_units(bs_list, elapsed, from_tick, returning)
         arrived_training = self.arrived_training_units(last_bs, elapsed, from_tick)
         amounts = self.refined_amounts(refined_home, arrived_returning, arrived_training)

@@ -14,7 +14,7 @@ from typing import Callable
 
 from odinfo.calculators.military import MilitaryCalculator
 from odinfo.calculators.networthcalculator import get_networth_deltas
-from odinfo.config import Config, POTENTIAL_THREAT_MARGIN, THREAT_MAX_TRIGGERS
+from odinfo.config import Config, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN, THREAT_MAX_TRIGGERS
 from odinfo.repositories.game import GameRepository
 from odinfo.domain.models import Dominion, MyDominion
 from odinfo.timeutils import hours_since, add_duration, current_od_time
@@ -179,7 +179,7 @@ class ODInfoFacade(object):
             return self._cache[cache_key]
 
         logger.debug("Computing dom_list for %s", cache_key)
-        dominions = list(self._repo.all_dominions())
+        dominions = list(self._repo.all_dominions(with_ops=True))
         nw_deltas = get_networth_deltas(self._repo)
         result = build_overview_list_vm(dominions, nw_deltas)
         self._cache[cache_key] = result
@@ -323,7 +323,7 @@ class ODInfoFacade(object):
 
     # ---------------------------------------- COMMANDS - Database Maintenance
 
-    def cleanup_old_ops(self, hours: int = 72) -> dict[str, int]:
+    def cleanup_old_ops(self, hours: int = OPS_WINDOW_HOURS) -> dict[str, int]:
         """
         Delete ops older than specified hours.
 
@@ -335,6 +335,10 @@ class ODInfoFacade(object):
         deleted = self._repo.cleanup_old_ops(cutoff)
         self.clear_cache()
         return deleted
+
+    def table_row_counts(self) -> dict[str, int]:
+        """Current row counts for every table."""
+        return self._repo.count_all_tables()
 
     def get_ops_counts(self) -> dict[str, int]:
         """Get current row counts for all ops tables."""

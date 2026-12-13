@@ -9,23 +9,41 @@ import logging
 from contextlib import contextmanager
 from typing import Iterator
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import select, func, update, delete, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import select, func, update, delete, or_, tuple_
+from sqlalchemy.orm import Session, aliased, selectinload
+
+from odinfo.config import OPS_WINDOW_HOURS
+from odinfo.timeutils import current_od_time
 
 from odinfo.domain.models import (
-    Dominion, DominionHistory, DominionStatus, TownCrier, ClearSight, BarracksSpy, CastleSpy,
+    Base, Dominion, DominionHistory, DominionStatus, TownCrier, ClearSight, BarracksSpy, CastleSpy,
     LandSpy, SurveyDominion, Vision, Revelation, MyDominion, Wonder, War, PinnedDominion
 )
 
 
 logger = logging.getLogger('od-info.repository')
 
-# Without these, every op list of every dominion is a query of its own, a round trip each on MySQL.
-OPS_OF_EVERY_DOMINION = [selectinload(relation) for relation in (
-    Dominion.history, Dominion.clear_sight, Dominion.barracks_spy, Dominion.castle_spy, Dominion.land_spy,
-    Dominion.survey_dominion, Dominion.vision, Dominion.revelation)]
+def is_newest_of_dominion(entity):
+    """Whether a row of an ops table has the newest timestamp of its dominion."""
+    newest = aliased(entity)
+    # The derived table keeps the delete legal on MySQL, which refuses a subquery on the table it deletes from.
+    per_dominion = select(newest.dominion_id.label('dominion'), func.max(newest.timestamp).label('newest')
+                          ).group_by(newest.dominion_id).subquery()
+    return tuple_(entity.dominion_id, entity.timestamp).in_(select(per_dominion.c.dominion, per_dominion.c.newest))
+
+
+def recent_or_newest(entity, cutoff: datetime):
+    """The rows of an ops table from the cutoff on, and the newest rows of each dominion."""
+    return or_(entity.timestamp >= cutoff, is_newest_of_dominion(entity))
+
+
+def ops_of_every_dominion(cutoff: datetime) -> list:
+    """Loader options for every op list, one query each instead of one per dominion, on MySQL a round trip each."""
+    return [selectinload(relation.and_(recent_or_newest(relation.property.mapper.class_, cutoff)))
+            for relation in (Dominion.history, Dominion.clear_sight, Dominion.barracks_spy, Dominion.castle_spy,
+                             Dominion.land_spy, Dominion.survey_dominion, Dominion.vision, Dominion.revelation)]
 
 
 class GameRepository:
@@ -65,16 +83,23 @@ class GameRepository:
 
     # ----------------------------- Dominion queries
 
-    def all_dominions(self) -> Iterator[Dominion]:
-        """Return all dominions."""
-        return self._session.execute(select(Dominion)).scalars()
+    def all_dominions(self, with_ops=False) -> Iterator[Dominion]:
+        """Return all dominions, with the recent and newest ops of each when with_ops."""
+        statement = select(Dominion)
+        if with_ops:
+            statement = statement.options(*self._ops_options())
+        return self._session.execute(statement).scalars()
+
+    @staticmethod
+    def _ops_options() -> list:
+        return ops_of_every_dominion(current_od_time() - timedelta(hours=OPS_WINDOW_HOURS))
 
     def dominions_in_play(self) -> Iterator[Dominion]:
         """Return the dominions that are not in protection, locked or abandoned."""
         out_of_play = select(DominionStatus.dominion_id).where(
             or_(DominionStatus.in_protection, DominionStatus.locked, DominionStatus.abandoned))
         return self._session.execute(
-            select(Dominion).where(Dominion.code.not_in(out_of_play)).options(*OPS_OF_EVERY_DOMINION)).scalars()
+            select(Dominion).where(Dominion.code.not_in(out_of_play)).options(*self._ops_options())).scalars()
 
     def get_dominion(self, dom_id: int) -> Dominion | None:
         """Get a dominion by its code/id."""
@@ -201,7 +226,7 @@ class GameRepository:
 
     def cleanup_old_ops(self, cutoff_time: datetime) -> dict[str, int]:
         """
-        Delete ops entries older than cutoff_time.
+        Delete ops entries older than cutoff_time, except the newest ops of each dominion.
 
         Preserves DominionHistory (for land/networth graphs) and TownCrier.
         Returns a dict mapping table name to number of deleted rows.
@@ -220,12 +245,17 @@ class GameRepository:
         with self.transaction():
             for table in ops_tables:
                 result = self._session.execute(
-                    delete(table).where(table.timestamp < cutoff_time)
+                    delete(table).where(table.timestamp < cutoff_time, ~is_newest_of_dominion(table))
                 )
                 deleted_counts[table.__tablename__] = result.rowcount
                 logger.info(f"Deleted {result.rowcount} rows from {table.__tablename__}")
 
         return deleted_counts
+
+    def count_all_tables(self) -> dict[str, int]:
+        """Count rows in every table."""
+        return {table.name: self._session.execute(select(func.count()).select_from(table)).scalar()
+                for table in Base.metadata.sorted_tables}
 
     def count_ops(self) -> dict[str, int]:
         """Count rows in each ops table."""

@@ -47,6 +47,9 @@ THREAT_MAX_TRIGGERS = 2
 # A 5/4 send at most this percent below the defender's DP is a potential threat on the Threats page.
 POTENTIAL_THREAT_MARGIN = 10
 
+# The hours of ops and index readings the purge keeps, and the lists load next to the newest one of a dominion.
+OPS_WINDOW_HOURS = 36
+
 # Knowledge of internal directory and file structure
 
 INSTANCE_DIR = './instance'

@@ -19,6 +19,7 @@ from flask_sqlalchemy import SQLAlchemy
 
 from odinfo.timeutils import current_od_time
 from odinfoweb.forms import LoginForm
+from odinfoweb.profiler import Profiler
 
 from odinfo.domain.models import Base
 from odinfo.domain.refdata import TEMPLE_BONUS_PER_PERC, MAX_TEMPLE_BONUS, BUILD_TICKS, DAILY_LAND_BONUS, MAX_RANGE, MIN_RANGE
@@ -27,7 +28,7 @@ from odinfoweb.user import load_user_by_id, load_user_by_name, LOCAL_USER
 from odinfo.config import (OP_CENTER_URL, WEB_PORT, NW_PERIODS, NW_DEFAULT_PERIOD,
                            NW_ROW_COUNTS, NW_UNCHANGED_DEFAULT, SECRET_FILE, load_secrets,
                            check_dirs_and_configs, get_config, executable_path, write_secrets,
-                           login_enabled, POTENTIAL_THREAT_MARGIN)
+                           login_enabled, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN)
 from odinfo.facade.cache import FacadeCache
 from odinfo.facade.odinfo import ODInfoFacade
 from odinfo.facade.graphs import nw_history_graph, land_history_graph
@@ -99,8 +100,10 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 }
 
 db.init_app(app)
+profiler = Profiler()
 with app.app_context():
     db.create_all()
+    profiler.attach(db.engine)
 
 # ---------------------------------------------------------------------- flask_login
 
@@ -486,8 +489,8 @@ def stealables():
 @app.route('/cleanup')
 @login_required
 def cleanup():
-    deleted = facade().cleanup_old_ops(hours=48)
-    return render_template('cleanup.html', deleted=deleted)
+    deleted = facade().cleanup_old_ops()
+    return render_template('cleanup.html', deleted=deleted, hours=OPS_WINDOW_HOURS)
 
 
 SETTINGS_KEYS = ('api_key', 'discord_webhook', 'username', 'password')
@@ -517,6 +520,41 @@ def reset():
         db.create_all()
         facade().clear_cache()
     return render_template('reset.html', done=request.method == 'POST')
+
+
+PROFILER_SKIPPED_PREFIXES = ('/static', '/profiler')
+
+
+@app.before_request
+def profile_begin():
+    if not request.path.startswith(PROFILER_SKIPPED_PREFIXES):
+        profiler.begin(request.method, request.path)
+
+
+@app.after_request
+def profile_end(response):
+    if not request.path.startswith(PROFILER_SKIPPED_PREFIXES):
+        profiler.end(response.status_code)
+    return response
+
+
+@app.route('/profiler')
+@admin_required
+def profiler_page():
+    number = request.args.get('request', type=int)
+    return render_template('profile.html',
+                           summaries=profiler.summaries(),
+                           records=profiler.records()[:50],
+                           selected=profiler.record(number) if number else None,
+                           row_counts=facade().table_row_counts(),
+                           window_hours=OPS_WINDOW_HOURS)
+
+
+@app.route('/profiler/clear', methods=['POST'])
+@admin_required
+def profiler_clear():
+    profiler.clear()
+    return flask.redirect(flask.url_for('profiler_page'))
 
 
 @app.route('/login', methods=['GET', 'POST'])

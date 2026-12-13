@@ -2,6 +2,9 @@
 Request profiler: the time and the database queries of the latest requests of this process.
 """
 
+import cProfile
+import os
+import pstats
 import re
 import time
 from collections import deque
@@ -12,6 +15,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 HISTORY_SIZE = 300
+TOP_FUNCTIONS = 30
 LIST_PARAMETERS = re.compile(r'\((?:\?|%s)(?:, ?(?:\?|%s))+\)')
 
 
@@ -20,6 +24,15 @@ class QueryStats:
     """How often a statement ran within a request, and how long it took in all."""
     count: int = 0
     seconds: float = 0.0
+
+
+@dataclass
+class FunctionStats:
+    """The calls of one function within a profiled request, and the time in it."""
+    name: str
+    calls: int
+    own_seconds: float
+    total_seconds: float
 
 
 @dataclass
@@ -32,6 +45,9 @@ class RequestRecord:
     status: int | None = None
     seconds: float = 0.0
     queries: dict[str, QueryStats] = field(default_factory=dict)
+    python_profile: cProfile.Profile | None = None
+    slowest_total: list[FunctionStats] = field(default_factory=list)
+    slowest_own: list[FunctionStats] = field(default_factory=list)
 
     @property
     def query_count(self) -> int:
@@ -62,8 +78,62 @@ def normalized(statement: str) -> str:
     return LIST_PARAMETERS.sub('(?, ...)', ' '.join(statement.split()))
 
 
+def readable(source: tuple) -> str:
+    """The file, line and name of a profiled function, with the path cut to the project or the library."""
+    file, line, name = source
+    if 'site-packages/' in file:
+        file = file.split('site-packages/')[1]
+    elif os.path.isabs(file) and file.startswith(os.getcwd()):
+        file = os.path.relpath(file)
+    return f'{file}:{line}({name})'
+
+
+def slowest_functions(profile: cProfile.Profile) -> tuple[list[FunctionStats], list[FunctionStats]]:
+    """The functions of a profile with the highest total time, and the ones with the highest own time."""
+    functions = [FunctionStats(readable(source), calls, own, total)
+                 for source, (_, calls, own, total, _) in pstats.Stats(profile).stats.items()]
+    return (sorted(functions, key=lambda f: f.total_seconds, reverse=True)[:TOP_FUNCTIONS],
+            sorted(functions, key=lambda f: f.own_seconds, reverse=True)[:TOP_FUNCTIONS])
+
+
+STATEMENT_WIDTH = 200
+TEXT_STATEMENTS = 15
+TEXT_REQUESTS = 20
+
+
+def record_text(record: RequestRecord) -> str:
+    """The numbers of one request as plain text, to paste into a chat."""
+    lines = [f'Request {record.number}: {record.method} {record.path} (status {record.status})',
+             f'{record.seconds:.3f} s in all, {record.db_seconds:.3f} s database, '
+             f'{record.python_seconds:.3f} s Python, {record.query_count} queries',
+             '', 'Slowest statements:', '  seconds  runs  statement']
+    slowest = sorted(record.queries.items(), key=lambda item: item[1].seconds, reverse=True)[:TEXT_STATEMENTS]
+    lines += [f'  {stats.seconds:7.3f}  {stats.count:4d}  {statement[:STATEMENT_WIDTH]}' for statement, stats in slowest]
+    for title, functions in (('Functions by total time:', record.slowest_total),
+                             ('Functions by own time:', record.slowest_own)):
+        if functions:
+            lines += ['', title, '  total s   own s     calls  function']
+            lines += [f'  {f.total_seconds:7.3f}  {f.own_seconds:7.3f}  {f.calls:8d}  {f.name}' for f in functions]
+    return '\n'.join(lines)
+
+
+def overview_text(summaries: list[PathSummary], records: list[RequestRecord], row_counts: dict[str, int],
+                  window_hours: int, python_profiling: bool) -> str:
+    """The paths, the latest requests and the table sizes as plain text, to paste into a chat."""
+    lines = [f'Ops window {window_hours} hours, Python profiling {"on" if python_profiling else "off"}', '',
+             'Paths:', '  requests  average s  slowest s  database s  queries  path']
+    lines += [f'  {s.count:8d}  {s.average_seconds:9.3f}  {s.slowest_seconds:9.3f}  {s.average_db_seconds:10.3f}  '
+              f'{s.average_queries:7.0f}  {s.path}' for s in summaries]
+    lines += ['', 'Latest requests:', '  nr    seconds  database s  python s  queries  request']
+    lines += [f'  {r.number:<4d}  {r.seconds:7.3f}  {r.db_seconds:10.3f}  {r.python_seconds:8.3f}  '
+              f'{r.query_count:7d}  {r.method} {r.path} ({r.status})' for r in records[:TEXT_REQUESTS]]
+    lines += ['', 'Rows per table:'] + [f'  {count:9d}  {table}' for table, count in row_counts.items()]
+    return '\n'.join(lines)
+
+
 class Profiler:
     def __init__(self):
+        self.python_profiling = False
         self._records: deque[RequestRecord] = deque(maxlen=HISTORY_SIZE)
         self._current: ContextVar[RequestRecord | None] = ContextVar('profiled_request', default=None)
         self._query_started: ContextVar[float] = ContextVar('query_started')
@@ -86,12 +156,21 @@ class Profiler:
 
     def begin(self, method: str, path: str):
         self._counter += 1
-        self._current.set(RequestRecord(self._counter, method, path, time.perf_counter()))
+        record = RequestRecord(self._counter, method, path, time.perf_counter())
+        if self.python_profiling:
+            record.python_profile = cProfile.Profile()
+            record.python_profile.enable()
+        self._current.set(record)
 
     def end(self, status: int):
         record = self._current.get()
+        if record.python_profile:
+            record.python_profile.disable()
         record.status = status
         record.seconds = time.perf_counter() - record.started
+        if record.python_profile:
+            record.slowest_total, record.slowest_own = slowest_functions(record.python_profile)
+            record.python_profile = None
         self._records.append(record)
         self._current.set(None)
 

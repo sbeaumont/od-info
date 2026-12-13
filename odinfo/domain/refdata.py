@@ -8,7 +8,7 @@ from math import erf
 from enum import Enum
 from collections import defaultdict, namedtuple
 from odinfo.config import REF_DATA_DIR, GAME_CONSTANTS_FILE
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 
 logger = logging.getLogger('od-info.refdata')
@@ -181,7 +181,7 @@ class Unit(object):
     def need_boat(self):
         return self._data.get('need_boat', True)
 
-    @property
+    @cached_property
     def sendable_type(self) -> SendableType:
         if (self.offense != 0) and (self.defense != 0):
             return SendableType.HYBRID
@@ -203,7 +203,7 @@ class Unit(object):
     def cost(self) -> dict:
         return self._data['cost']
 
-    @property
+    @cached_property
     def offense(self) -> float:
         op = self._data['power']['offense']
         op += self.land_bonus('offense_from_land')
@@ -224,7 +224,7 @@ class Unit(object):
                 op += prestige_bonus
         return op
 
-    @property
+    @cached_property
     def defense(self) -> float:
         dp = self._data['power']['defense']
         dp += self.land_bonus('defense_from_land')
@@ -279,7 +279,7 @@ class Race(object):
         else:
             return default
 
-    @property
+    @cached_property
     def hybrid_units(self) -> list[Unit]:
         return sorted([u for u in self.units.values() if u.sendable_type == SendableType.HYBRID], key=attrgetter('op_over_dp'), reverse=True)
 
@@ -288,7 +288,7 @@ class Race(object):
         assert len(self.hybrid_units) + len(self.pure_offense_units) + len(self.pure_defense_units) == len(self.units)
         return sorted(self.hybrid_units, key=attrgetter('defense'), reverse=True)
 
-    @property
+    @cached_property
     def pure_offense_units(self) -> list[Unit]:
         return [u for u in self.units.values() if u.sendable_type == SendableType.PURE_OFFENSE]
 
@@ -296,7 +296,7 @@ class Race(object):
     def sendable_units(self) -> list[Unit]:
         return self.pure_offense_units + self.hybrids_by_dp
 
-    @property
+    @cached_property
     def pure_defense_units(self) -> list[Unit]:
         return [u for u in self.units.values() if u.sendable_type == SendableType.PURE_DEFENSE]
 

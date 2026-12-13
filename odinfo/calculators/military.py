@@ -1,5 +1,3 @@
-import time
-import logging
 from datetime import timedelta
 from functools import cached_property
 from math import trunc, isclose
@@ -12,9 +10,6 @@ from odinfo.domain.refdata import MAX_GUARD_TOWER_BONUS, MAX_GRYPHON_NEST_BONUS
 from odinfo.domain.refdata import NETWORTH_VALUES, ARES_BONUS
 from odinfo.domain.refdata import UNITS_PER_BOAT, BOATS_PER_DOCK, BOATS_PER_DOCK_PER_DAY, WAR_BONUS, MUTUAL_WAR_BONUS
 from odinfo.timeutils import current_od_time, truncate_to_tick
-
-logger = logging.getLogger('od-info.military')
-
 
 class MilitaryCalculator(object):
     def __init__(self, dom: Dominion, tick: int | None = None, versus_realm: int | None = None):
@@ -218,15 +213,20 @@ class MilitaryCalculator(object):
         """Prestige bonus as a decimal"""
         return (self.dom.last_cs.prestige / 10000) if self.dom.last_cs else 0
 
+    @staticmethod
+    def war_bonus_against(dom: Dominion, versus_realm: int | None, tick: int | None) -> float:
+        """War bonus of the dominion against the versus realm as a decimal, at the time of the tick."""
+        if versus_realm is None:
+            return 0
+        tick_time = truncate_to_tick(current_od_time()) + timedelta(hours=tick or 0)
+        active = {(war.realm, war.target_realm) for war in dom.wars if war.is_active(tick_time)}
+        declared = active & {(dom.realm, versus_realm), (versus_realm, dom.realm)}
+        return {0: 0, 1: WAR_BONUS, 2: MUTUAL_WAR_BONUS}[len(declared)]
+
     @property
     def war_bonus(self) -> float:
         """War bonus against the versus realm as a decimal, at the time of the tick"""
-        if self.versus_realm is None:
-            return 0
-        tick_time = truncate_to_tick(current_od_time()) + timedelta(hours=self.tick or 0)
-        active = {(war.realm, war.target_realm) for war in self.dom.wars if war.is_active(tick_time)}
-        declared = active & {(self.dom.realm, self.versus_realm), (self.versus_realm, self.dom.realm)}
-        return {0: 0, 1: WAR_BONUS, 2: MUTUAL_WAR_BONUS}[len(declared)]
+        return self.war_bonus_against(self.dom, self.versus_realm, self.tick)
 
     @cached_property
     def offense_bonus(self) -> float:
@@ -351,7 +351,6 @@ class MilitaryCalculator(object):
         return round(defense)
 
     def safe_op_versus(self, enemy_op: int) -> tuple[int, int]:
-        start = time.time()
         # First subtract power of all pure DP units
         dp_at_home = sum([self.dp_of(self.race.nr_of_unit(u), with_bonus=True) for u in self.race.pure_defense_units])
         dp_at_home += self.draftees * (1 + self.defense_bonus)
@@ -384,8 +383,6 @@ class MilitaryCalculator(object):
             op_to_defend -= dp_of_units_needed
             dp_at_home += dp_of_units_needed
             safe_op += can_send_op
-        end = time.time()
-        logger.debug(f"Execution time of safe_op_versus: {end - start} for dom {self.dom.code}")
         return trunc(safe_op), round(dp_at_home)
 
     @property
@@ -416,8 +413,6 @@ class MilitaryCalculator(object):
     @property
     def five_over_four(self) -> tuple:
         if self._five_four_dp is None:
-            logger.debug(f"Starting five_over_four for dom {self.dom.code} {self.dom.race} {self.dom.name}")
-            
             # Initialize breakdown tracking
             self._five_four_breakdown = {'sent': [], 'stayed_home': []}
             
@@ -434,7 +429,6 @@ class MilitaryCalculator(object):
                     to_send = min(amount, max(0, trunc((5/4 * remaining_dp - sendable_op) / op_per_unit)))
                     op_contribution = self.op_of(unit_nr, with_bonus=True, partial_amount=to_send) if to_send else 0
                     sendable_op += op_contribution
-                    logger.debug(f"Sending {to_send}/{amount} {unit_type.name} (pure offense)")
 
                     self._five_four_breakdown['sent'].append({
                         'unit_name': unit_type.name,
@@ -473,12 +467,9 @@ class MilitaryCalculator(object):
                         
                         sendable_op += op_contribution
                         remaining_dp -= dp_contribution
-                        
-                        logger.debug(f"Sending {to_send}/{available} {unit_type.name} (ratio: {unit_type.offense}/{unit_type.defense})")
                     else:
                         op_contribution = 0
                         dp_contribution = 0
-                        logger.debug(f"Cannot send any {unit_type.name} without violating 5/4 constraint")
                     
                     self._five_four_breakdown['sent'].append({
                         'unit_name': unit_type.name,
@@ -517,8 +508,6 @@ class MilitaryCalculator(object):
 
             self._five_four_op = round(sendable_op)
             self._five_four_dp = round(remaining_dp)
-
-            logger.debug(f"Final result: OP={self._five_four_op}, DP={self._five_four_dp}, 5/4*DP={round(self._five_four_dp * 5/4)}")
 
         return round(self._five_four_op), round(self._five_four_dp)
 

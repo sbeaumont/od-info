@@ -18,9 +18,9 @@ class Contender:
     def mc_versus(self, realm: int) -> MilitaryCalculator:
         """The calculator with the OP bonuses against the realm, kept once made."""
         if realm not in self.versus_mcs:
-            mc = MilitaryCalculator(self.mc.dom, self.mc.tick, realm)
             # Most realms are not at war, and a calculator per realm makes every 5/4 send again
-            self.versus_mcs[realm] = mc if mc.war_bonus else self.mc
+            at_war = MilitaryCalculator.war_bonus_against(self.mc.dom, realm, self.mc.tick)
+            self.versus_mcs[realm] = MilitaryCalculator(self.mc.dom, self.mc.tick, realm) if at_war else self.mc
         return self.versus_mcs[realm]
 
     @property

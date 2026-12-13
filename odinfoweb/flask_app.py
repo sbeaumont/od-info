@@ -19,7 +19,7 @@ from flask_sqlalchemy import SQLAlchemy
 
 from odinfo.timeutils import current_od_time
 from odinfoweb.forms import LoginForm
-from odinfoweb.profiler import Profiler
+from odinfoweb.profiler import Profiler, overview_text, record_text
 
 from odinfo.domain.models import Base
 from odinfo.domain.refdata import TEMPLE_BONUS_PER_PERC, MAX_TEMPLE_BONUS, BUILD_TICKS, DAILY_LAND_BONUS, MAX_RANGE, MIN_RANGE
@@ -546,8 +546,28 @@ def profiler_page():
                            summaries=profiler.summaries(),
                            records=profiler.records()[:50],
                            selected=profiler.record(number) if number else None,
+                           python_profiling=profiler.python_profiling,
                            row_counts=facade().table_row_counts(),
                            window_hours=OPS_WINDOW_HOURS)
+
+
+@app.route('/profiler/text')
+@admin_required
+def profiler_text():
+    number = request.args.get('request', type=int)
+    if number:
+        text = record_text(profiler.record(number))
+    else:
+        text = overview_text(profiler.summaries(), profiler.records(), facade().table_row_counts(),
+                             OPS_WINDOW_HOURS, profiler.python_profiling)
+    return flask.Response(text, mimetype='text/plain')
+
+
+@app.route('/profiler/python', methods=['POST'])
+@admin_required
+def profiler_python():
+    profiler.python_profiling = request.form['on'] == 'true'
+    return flask.redirect(flask.url_for('profiler_page'))
 
 
 @app.route('/profiler/clear', methods=['POST'])

@@ -8,12 +8,24 @@
     <h3>Profile</h3>
     <p>The latest requests of this server process, with the time they spent in the database. A restart empties the list.
       Ops and index readings load for the last {{ window_hours }} hours, plus the newest of each dominion.</p>
-    <form method="POST" action="{{ url_for('profiler_clear') }}">
+    <button class="w3-button w3-dark-grey" onclick="copyStats('{{ url_for('profiler_text') }}', this)">
+      Copy the stats of this page</button>
+    <form method="POST" action="{{ url_for('profiler_clear') }}" style="display: inline-block;">
       <button type="submit" class="w3-button w3-dark-grey">Clear the list</button>
     </form>
+    <form method="POST" action="{{ url_for('profiler_python') }}" style="display: inline-block;">
+      <input type="hidden" name="on" value="{{ 'false' if python_profiling else 'true' }}">
+      <button type="submit" class="w3-button {{ 'w3-red' if python_profiling else 'w3-dark-grey' }}">
+        Python profiling is {{ 'on: switch it off' if python_profiling else 'off: switch it on' }}</button>
+    </form>
+    {% if python_profiling %}
+      <p>Every request is profiled in Python now and runs 2 to 3 times slower. Switch it off after the measurement.</p>
+    {% endif %}
 
     {% if selected %}
-      <h4>Request {{ selected.number }}: {{ selected.method }} {{ selected.path }}</h4>
+      <h4>Request {{ selected.number }}: {{ selected.method }} {{ selected.path }}
+        <button class="w3-button w3-dark-grey w3-small"
+                onclick="copyStats('{{ url_for('profiler_text', request=selected.number) }}', this)">Copy</button></h4>
       <p>{{ seconds(selected.seconds) }} s in all, {{ seconds(selected.db_seconds) }} s in the database,
         {{ seconds(selected.python_seconds) }} s in Python, {{ selected.query_count }} queries.</p>
       <div class="table-container">
@@ -27,6 +39,21 @@
           </tbody>
         </table>
       </div>
+      {% for title, functions in (('Functions by total time', selected.slowest_total),
+                                  ('Functions by own time', selected.slowest_own)) if functions %}
+        <h5>{{ title }}</h5>
+        <div class="table-container">
+          <table class="w3-table w3-striped-dark w3-bordered w3-border">
+            <thead><tr class="w3-black"><th>Total s</th><th>Own s</th><th>Calls</th><th>Function</th></tr></thead>
+            <tbody>
+              {% for f in functions %}
+                <tr><td>{{ seconds(f.total_seconds) }}</td><td>{{ seconds(f.own_seconds) }}</td><td>{{ f.calls }}</td>
+                  <td style="word-break: break-all;">{{ f.name }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endfor %}
     {% endif %}
 
     <h4>Paths</h4>
@@ -51,17 +78,38 @@
       <table class="w3-table w3-striped-dark w3-bordered w3-border">
         <thead><tr class="w3-black">
           <th>Nr</th><th>Request</th><th>Status</th><th>Seconds</th><th>Database s</th><th>Python s</th><th>Queries</th>
+          <th></th>
         </tr></thead>
         <tbody>
           {% for r in records %}
-            <tr><td><a href="{{ url_for('profiler_page', request=r.number) }}">{{ r.number }}</a></td>
+            <tr style="cursor: pointer;" onclick="location.href='{{ url_for('profiler_page', request=r.number) }}'">
+              <td>{{ r.number }}</td>
               <td>{{ r.method }} {{ r.path }}</td><td>{{ r.status }}</td><td>{{ seconds(r.seconds) }}</td>
               <td>{{ seconds(r.db_seconds) }}</td><td>{{ seconds(r.python_seconds) }}</td>
-              <td>{{ r.query_count }}</td></tr>
+              <td>{{ r.query_count }}</td>
+              <td><button class="w3-button w3-dark-grey w3-small"
+                          onclick="event.stopPropagation(); copyStats('{{ url_for('profiler_text', request=r.number) }}', this)">
+                Copy</button></td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+
+    <script>
+      function copyStats(url, button) {
+        fetch(url).then(response => response.text()).then(text => {
+          const area = document.createElement('textarea');
+          area.value = text;
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+          const label = button.textContent;
+          button.textContent = 'Copied';
+          setTimeout(() => button.textContent = label, 1500);
+        });
+      }
+    </script>
 
     <h4>Rows per table</h4>
     <table class="w3-table w3-striped-dark w3-bordered w3-border" style="max-width: 400px;">

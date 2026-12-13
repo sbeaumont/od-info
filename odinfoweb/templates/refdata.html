@@ -1,0 +1,101 @@
+{% extends "odinfo-base.html" %}
+{% block title %}Reference data{% endblock %}
+
+{% block content %}
+  <div class="w3-container">
+    <h3>Game reference data</h3>
+
+    {% if applied %}
+      <div class="w3-panel w3-pale-green">
+        <p>The new reference data is written. Restart the web app and cron to use it.</p>
+        <p>The version it replaces is archived as {{ applied }}.</p>
+      </div>
+    {% endif %}
+    {% if restored %}
+      <div class="w3-panel w3-pale-green">
+        <p>Restored {{ restored }}. Restart the web app and cron to use it.</p>
+        <p>What was there before is archived as {{ replaced }}.</p>
+      </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('refdata_check') }}">
+      <button type="submit" class="w3-button w3-dark-grey">Check for updates</button>
+    </form>
+
+    {% if update %}
+      <h4>Against {{ update.branch }}</h4>
+      {% if not update.has_file_changes %}
+        <p>Up to date, nothing to download.</p>
+      {% else %}
+        <p>{{ update.added | length }} new, {{ update.changed | length }} changed files.</p>
+        <ul>
+          {% for path in update.added %}<li>new: {{ path }}</li>{% endfor %}
+          {% for path in update.changed %}<li>changed: {{ path }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% if update.unparsed %}
+        <p>Not checked for perks: {{ update.unparsed | join(', ') }}</p>
+      {% endif %}
+
+      {% set perks = update.perks %}
+      {% if perks.needs_attention %}
+        <div class="w3-panel w3-pale-yellow w3-border">
+          <p>These perks may be mechanics the tool does not implement. They are not in
+             <code>data/ignored-perks.yml</code>.</p>
+          <ul>
+            {% for perk in perks.unreviewed %}
+              <li>{{ 'New' if perk in perks.new_perks else 'Gone' }}: {{ perk.name }}
+                  ({{ perk.entities | join(', ') }})</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      {% for perk in perks.new_perks if perk.reviewed %}
+        <p>New perk {{ perk.name }}, judged irrelevant: {{ perk.ignored_because }}</p>
+      {% endfor %}
+      {% for perk in perks.retired_perks if perk.reviewed %}
+        <p>Perk {{ perk.name }} is gone, judged irrelevant: {{ perk.ignored_because }}</p>
+      {% endfor %}
+      {% if perks.changed_perks %}
+        <p>Known perks applied differently. The tool reads these from the files.</p>
+        <ul>
+          {% for change in perks.changed_perks %}
+            <li>{{ change.name }}:
+              {% if change.added %}+{{ change.added | length }}{% endif %}
+              {% if change.removed %}-{{ change.removed | length }}{% endif %}
+              {% if change.changed_values %}{{ change.changed_values | length }} value(s){% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if not (perks.new_perks or perks.retired_perks or perks.changed_perks) %}
+        <p>No perk changes.</p>
+      {% endif %}
+
+      {% if update.has_file_changes %}
+        <form method="POST" action="{{ url_for('refdata_apply') }}">
+          <p>The current data is archived first. The new data is used after a restart.</p>
+          <button type="submit" class="w3-button w3-green">Apply the update</button>
+        </form>
+      {% endif %}
+    {% endif %}
+
+    <h4 style="margin-top: 40px;">Archived versions</h4>
+    {% if not archives %}
+      <p>None yet. An archive is made each time you apply an update or restore a version.</p>
+    {% else %}
+      <form method="POST" action="{{ url_for('refdata_restore') }}"
+            onsubmit="return confirm('Replace the reference data with the selected archive?');">
+        <p>
+          {% for archive in archives %}
+            <label><input class="w3-radio" type="radio" name="archive" value="{{ archive }}"
+                          {% if loop.first %}checked{% endif %}> {{ archive }}</label><br>
+          {% endfor %}
+        </p>
+        <button type="submit" class="w3-button w3-red">Restore the selected version</button>
+      </form>
+    {% endif %}
+
+    <p style="margin-top: 30px;"><a href="{{ url_for('settings') }}">Back to settings</a></p>
+  </div>
+{% endblock %}

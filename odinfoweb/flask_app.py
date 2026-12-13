@@ -29,13 +29,15 @@ from odinfoweb.user import load_user_by_id, load_user_by_name, LOCAL_USER
 from odinfo.config import (OP_CENTER_URL, WEB_PORT, NW_PERIODS, NW_DEFAULT_PERIOD,
                            NW_ROW_COUNTS, NW_UNCHANGED_DEFAULT, SECRET_FILE, load_secrets,
                            check_dirs_and_configs, get_config, executable_path, write_secrets,
-                           login_enabled, INSTANCE_DIR, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN)
+                           login_enabled, INSTANCE_DIR, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN,
+                           REF_DATA_OVERRIDE_DIR, REF_DATA_ARCHIVE_DIR, refdata_read_path)
 from odinfo.facade.cache import FacadeCache
 from odinfo.facade.odinfo import ODInfoFacade
 from odinfo.facade.graphs import nw_history_graph, land_history_graph
 from odinfo.exceptions import ODInfoException
 from odinfo.repositories.game import GameRepository
 from odinfo.services.od_api import database_url
+from odinfo.services.refdata_service import RefDataService
 from odinfo.services.report_service import format_span
 from odinfoweb.viewmodels.dominfo import build_dominfo_vm
 from odinfoweb.viewmodels.economy import build_economy_vm
@@ -512,6 +514,46 @@ def settings():
                            saved=saved,
                            secrets=secrets,
                            is_set={key: key in secrets for key in SETTINGS_KEYS})
+
+
+def refdata_service() -> RefDataService:
+    """Reads the copy in use right now, so a write earlier in this process counts."""
+    return RefDataService(read_dir=refdata_read_path(), write_dir=REF_DATA_OVERRIDE_DIR)
+
+
+def refdata_page(**results):
+    return render_template('refdata.html',
+                           archives=[os.path.basename(a) for a in reversed(refdata_service().archives())],
+                           **results)
+
+
+@app.route('/refdata')
+@admin_required
+def refdata():
+    return refdata_page()
+
+
+@app.route('/refdata/check', methods=['POST'])
+@admin_required
+def refdata_check():
+    return refdata_page(update=refdata_service().check())
+
+
+@app.route('/refdata/apply', methods=['POST'])
+@admin_required
+def refdata_apply():
+    service = refdata_service()
+    archive = service.apply(service.check())
+    return refdata_page(applied=os.path.basename(archive))
+
+
+@app.route('/refdata/restore', methods=['POST'])
+@admin_required
+def refdata_restore():
+    service = refdata_service()
+    archive = os.path.join(REF_DATA_ARCHIVE_DIR, os.path.basename(request.form['archive']))
+    replaced = service.restore(archive)
+    return refdata_page(restored=request.form['archive'], replaced=os.path.basename(replaced))
 
 
 @app.route('/reset', methods=['GET', 'POST'])

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from odinfo.domain.models import Base, ClearSight, Dominion, DominionHistory, DominionStatus, Revelation
+from odinfo.domain.models import Base, ClearSight, Dominion, DominionHistory, DominionStatus, Revelation, TownCrier
 from odinfo.repositories.game import GameRepository
 
 NOW = datetime(2026, 12, 13, 12, 0, 0)
@@ -83,3 +83,31 @@ class TestCleanupOldOps(unittest.TestCase):
         self.session.commit()
         self.repo.cleanup_old_ops(CUTOFF)
         self.assertEqual([1, 60, 100], self.remaining(DominionHistory, 1))
+
+
+def town_crier_event(hours_ago: int) -> TownCrier:
+    return TownCrier(timestamp=NOW - timedelta(hours=hours_ago), origin=1, origin_name='a', target=2,
+                     target_name='b', event_type='invasion', amount=10)
+
+
+class TestReplaceTownCrierEvents(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine('sqlite://')
+        Base.metadata.create_all(engine)
+        self.session = Session(engine)
+        self.repo = GameRepository(self.session)
+        self.session.add_all([town_crier_event(hours) for hours in (1, 2, 3)])
+        self.session.commit()
+
+    def stored_hours(self) -> list[int]:
+        rows = self.session.execute(select(TownCrier.timestamp)).scalars()
+        return sorted(round((NOW - timestamp).total_seconds() / 3600) for timestamp in rows)
+
+    def test_a_smaller_reload_raises_and_keeps_the_table(self):
+        with self.assertRaises(ValueError):
+            self.repo.replace_all_town_crier_events([town_crier_event(1)])
+        self.assertEqual([1, 2, 3], self.stored_hours())
+
+    def test_a_larger_reload_replaces_the_table(self):
+        self.repo.replace_all_town_crier_events([town_crier_event(hours) for hours in (1, 2, 3, 4)])
+        self.assertEqual([1, 2, 3, 4], self.stored_hours())

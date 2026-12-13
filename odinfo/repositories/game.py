@@ -175,7 +175,12 @@ class GameRepository:
         Replace all town crier events with a new set.
 
         Deletes existing events and adds the new ones in a single transaction.
+        Raises when the new set is smaller than the stored one: the Town Crier never shrinks.
         """
+        stored = self._session.execute(select(func.count()).select_from(TownCrier)).scalar()
+        if len(events) < stored:
+            raise ValueError(f"The reload has {len(events)} Town Crier events and the table has {stored}. "
+                             f"The reload would lose events, so nothing was changed.")
         with self.transaction():
             self._session.query(TownCrier).delete()
             self._session.add_all(events)

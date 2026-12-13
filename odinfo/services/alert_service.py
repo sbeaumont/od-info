@@ -201,16 +201,21 @@ class TopOp(Rule):
         threats = battlefield.threats_to(attacker)
         mc = attacker.mc_versus(my_realm)
         five_four_op, five_four_dp = mc.five_over_four
-        safe_op, safe_dp = mc.safe_op_versus(threats[0][1] if threats else 0)
-        if safe_op >= five_four_op:
-            safe_op, safe_dp = five_four_op, five_four_dp
-        holding = [f'{names[c.code]} (#{c.realm}) {op:,} OP / {c.mc.five_over_four[1]:,} DP'
-                   for c, op in threats if op > five_four_dp]
-        shown = holding[:WEBHOOK_HELD_BY_COUNT]
-        if len(holding) > len(shown):
-            shown.append(f'+{len(holding) - len(shown)} more')
-        return (f'{mc.op_with_temples(safe_op, defense_bonus):,} OP / {safe_dp:,} DP safe send',
-                '\n'.join(['Held back by'] + shown) if holding else 'Held back by nobody', True)
+
+        def safe_send_against(threat_op: int) -> str:
+            safe_op, safe_dp = mc.safe_op_versus(threat_op)
+            if safe_op >= five_four_op:
+                safe_op, safe_dp = five_four_op, five_four_dp
+            return f'{mc.op_with_temples(safe_op, defense_bonus):,} OP / {safe_dp:,} DP'
+
+        holding = [(c, op, threats[i + 1][1] if i + 1 < len(threats) else 0)
+                   for i, (c, op) in enumerate(threats) if op > five_four_dp]
+        lines = [f'**{names[c.code]}** (#{c.realm})\n{op:,} OP / {c.mc.five_over_four[1]:,} DP\n'
+                 f'({safe_send_against(next_op)})' for c, op, next_op in holding[:WEBHOOK_HELD_BY_COUNT]]
+        if len(holding) > len(lines):
+            lines.append(f'+{len(holding) - len(lines)} more')
+        return (f'{safe_send_against(threats[0][1] if threats else 0)} safe send',
+                'Held back by (safe send when out)\n\n' + '\n\n'.join(lines) if holding else 'Held back by nobody', True)
 
 
 class PlatinumStack(OtherRealmsRule):

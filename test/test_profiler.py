@@ -82,6 +82,16 @@ class TestProfiler(unittest.TestCase):
         self.assertIn('Functions by total time:', text)
         self.assertIn('Functions by own time:', text)
 
+    def test_the_url_of_a_request_has_its_query_string(self):
+        self.profiler.begin('GET', '/threats', 'min_range=60.5')
+        self.profiler.end(200)
+        self.profiler.begin('GET', '/dominfo')
+        self.profiler.end(200)
+        with_query, without_query = self.profiler.record(1), self.profiler.record(2)
+        self.assertEqual('/threats?min_range=60.5', with_query.url)
+        self.assertEqual('/dominfo', without_query.url)
+        self.assertIn('GET /threats?min_range=60.5 (status 200)', record_text(with_query))
+
     def test_record_text_has_no_function_tables_without_python_profiling(self):
         self.run_request('/threats', ['select 1'])
         self.assertNotIn('Functions by', record_text(self.profiler.record(1)))

@@ -247,8 +247,7 @@ class ODInfoFacade(object):
 
     def realmies(self) -> list[Dominion]:
         logger.debug("Getting Realmies")
-        my_realm = self.my_dominion().realm
-        return [dom for dom in self._repo.dominions_in_play() if dom.realm == my_realm]
+        return list(self._repo.dominions_in_play(realm=self.my_dominion().realm))
 
     def realmies_with_blops_info(self):
         """Get realmies with military calculator info including blops (boats)."""

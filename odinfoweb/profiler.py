@@ -42,12 +42,18 @@ class RequestRecord:
     method: str
     path: str
     started: float
+    query: str = ''
     status: int | None = None
     seconds: float = 0.0
     queries: dict[str, QueryStats] = field(default_factory=dict)
     python_profile: cProfile.Profile | None = None
     slowest_total: list[FunctionStats] = field(default_factory=list)
     slowest_own: list[FunctionStats] = field(default_factory=list)
+
+    @property
+    def url(self) -> str:
+        """The path with the query string of the request."""
+        return f'{self.path}?{self.query}' if self.query else self.path
 
     @property
     def query_count(self) -> int:
@@ -103,7 +109,7 @@ TEXT_REQUESTS = 20
 
 def record_text(record: RequestRecord) -> str:
     """The numbers of one request as plain text, to paste into a chat."""
-    lines = [f'Request {record.number}: {record.method} {record.path} (status {record.status})',
+    lines = [f'Request {record.number}: {record.method} {record.url} (status {record.status})',
              f'{record.seconds:.3f} s in all, {record.db_seconds:.3f} s database, '
              f'{record.python_seconds:.3f} s Python, {record.query_count} queries',
              '', 'Slowest statements:', '  seconds  runs  statement']
@@ -126,7 +132,7 @@ def overview_text(summaries: list[PathSummary], records: list[RequestRecord], ro
               f'{s.average_queries:7.0f}  {s.path}' for s in summaries]
     lines += ['', 'Latest requests:', '  nr    seconds  database s  python s  queries  request']
     lines += [f'  {r.number:<4d}  {r.seconds:7.3f}  {r.db_seconds:10.3f}  {r.python_seconds:8.3f}  '
-              f'{r.query_count:7d}  {r.method} {r.path} ({r.status})' for r in records[:TEXT_REQUESTS]]
+              f'{r.query_count:7d}  {r.method} {r.url} ({r.status})' for r in records[:TEXT_REQUESTS]]
     lines += ['', 'Rows per table:'] + [f'  {count:9d}  {table}' for table, count in row_counts.items()]
     return '\n'.join(lines)
 
@@ -154,9 +160,9 @@ class Profiler:
         stats.count += 1
         stats.seconds += time.perf_counter() - self._query_started.get()
 
-    def begin(self, method: str, path: str):
+    def begin(self, method: str, path: str, query: str = ''):
         self._counter += 1
-        record = RequestRecord(self._counter, method, path, time.perf_counter())
+        record = RequestRecord(self._counter, method, path, time.perf_counter(), query)
         if self.python_profiling:
             record.python_profile = cProfile.Profile()
             record.python_profile.enable()

@@ -23,7 +23,7 @@
     {% endif %}
 
     {% if selected %}
-      <h4>Request {{ selected.number }}: {{ selected.method }} {{ selected.path }}
+      <h4>Request {{ selected.number }}: {{ selected.method }} {{ selected.url }}
         <button class="w3-button w3-dark-grey w3-small"
                 onclick="copyStats('{{ url_for('profiler_text', request=selected.number) }}', this)">Copy</button></h4>
       <p>{{ seconds(selected.seconds) }} s in all, {{ seconds(selected.db_seconds) }} s in the database,
@@ -84,7 +84,7 @@
           {% for r in records %}
             <tr style="cursor: pointer;" onclick="location.href='{{ url_for('profiler_page', request=r.number) }}'">
               <td>{{ r.number }}</td>
-              <td>{{ r.method }} {{ r.path }}</td><td>{{ r.status }}</td><td>{{ seconds(r.seconds) }}</td>
+              <td>{{ r.method }} {{ r.url }}</td><td>{{ r.status }}</td><td>{{ seconds(r.seconds) }}</td>
               <td>{{ seconds(r.db_seconds) }}</td><td>{{ seconds(r.python_seconds) }}</td>
               <td>{{ r.query_count }}</td>
               <td><button class="w3-button w3-dark-grey w3-small"

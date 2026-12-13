@@ -528,7 +528,7 @@ PROFILER_SKIPPED_PREFIXES = ('/static', '/profiler')
 @app.before_request
 def profile_begin():
     if not request.path.startswith(PROFILER_SKIPPED_PREFIXES):
-        profiler.begin(request.method, request.path)
+        profiler.begin(request.method, request.path, request.query_string.decode())
 
 
 @app.after_request

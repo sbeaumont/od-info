@@ -94,12 +94,14 @@ class GameRepository:
     def _ops_options() -> list:
         return ops_of_every_dominion(current_od_time() - timedelta(hours=OPS_WINDOW_HOURS))
 
-    def dominions_in_play(self) -> Iterator[Dominion]:
-        """Return the dominions that are not in protection, locked or abandoned."""
+    def dominions_in_play(self, realm: int | None = None) -> Iterator[Dominion]:
+        """Return the dominions that are not in protection, locked or abandoned, of one realm when given."""
         out_of_play = select(DominionStatus.dominion_id).where(
             or_(DominionStatus.in_protection, DominionStatus.locked, DominionStatus.abandoned))
-        return self._session.execute(
-            select(Dominion).where(Dominion.code.not_in(out_of_play)).options(*self._ops_options())).scalars()
+        statement = select(Dominion).where(Dominion.code.not_in(out_of_play))
+        if realm is not None:
+            statement = statement.where(Dominion.realm == realm)
+        return self._session.execute(statement.options(*self._ops_options())).scalars()
 
     def get_dominion(self, dom_id: int) -> Dominion | None:
         """Get a dominion by its code/id."""
@@ -185,7 +187,7 @@ class GameRepository:
 
     def latest_dom_index_timestamp(self) -> datetime | None:
         """The time of the newest dominion index update, None when there is none."""
-        return self._session.execute(select(func.max(DominionHistory.timestamp))).scalar()
+        return self._session.execute(select(func.max(DominionStatus.timestamp))).scalar()
 
     def latest_town_crier_timestamp(self) -> datetime | None:
         """The time of the newest stored town crier event, None when there are none."""

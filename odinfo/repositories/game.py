@@ -19,7 +19,7 @@ from odinfo.timeutils import current_od_time
 
 from odinfo.domain.models import (
     Base, Dominion, DominionHistory, DominionStatus, TownCrier, ClearSight, BarracksSpy, CastleSpy,
-    LandSpy, SurveyDominion, Vision, Revelation, MyDominion, Wonder, War, PinnedDominion
+    LandSpy, SurveyDominion, Vision, Revelation, MyDominion, Wonder, War, PinnedDominion, WebhookEvent
 )
 
 
@@ -213,6 +213,19 @@ class GameRepository:
         with self.transaction():
             self._session.query(War).delete()
             self._session.add_all(wars)
+
+    # ----------------------------- Webhook events
+
+    def webhook_keys(self, rule: str) -> set[str]:
+        """The keys of the events a webhook rule has sent and that still hold."""
+        return set(self._session.execute(select(WebhookEvent.key).where(WebhookEvent.rule == rule)).scalars())
+
+    def replace_webhook_keys(self, rule: str, keys: set[str]) -> None:
+        """Replace the sent events of a webhook rule (auto-commits)."""
+        with self.transaction():
+            self._session.execute(delete(WebhookEvent).where(WebhookEvent.rule == rule))
+            now = current_od_time()
+            self._session.add_all(WebhookEvent(rule=rule, key=key, timestamp=now) for key in keys)
 
     # ----------------------------- General utilities
 

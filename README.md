@@ -90,7 +90,11 @@ NOTE: If you're not used to using a command prompt, what you need to do is go to
 
 ### Discord notifications (optional)
 
-You can send the networth tracking overview to Discord. During setup you'll be asked for a Discord webhook URL. To get one, go to a Discord channel where you have settings access, add a webhook, and copy the URL.
+ODInfo can post alerts to Discord: networth growers, the top OP, platinum stacks, big spec and temple drops, Ares that is ending and realmies in danger. During setup you'll be asked for a Discord webhook URL. To get one, go to a Discord channel where you have settings access, add a webhook, and copy the URL.
+
+Admins set up the alerts on the Webhooks page. Each rule has a switch, a threshold and an optional webhook URL of its own. A rule without a URL uses the default webhook at the top of that page (`discord_webhook`). A Discord webhook belongs to one channel, so give a rule its own URL to post to its own channel.
+
+Tick "Always post" to post on every cron run. The rule then says "Nothing to report" when it finds nothing. The settings are in `instance/alerts.json`.
 
 ### Run application
 
@@ -120,7 +124,7 @@ In the container version, this is the `odinfo-docker/instance` folder.
 | `username`           | Required. Your OpenDominion login name. ODInfo uses it to read the full Town Crier. |
 | `password`           | Required. Your OpenDominion password.                                               |
 | `secret_key`         | Required. A long random text that protects the web login. `setup` makes one for you. |
-| `discord_webhook`    | Optional. Sends the networth overview to a Discord channel.                         |
+| `discord_webhook`    | Optional. The Discord channel for webhook alerts that have no URL of their own.    |
 | `feature_toggles`    | Optional. Experimental pages to show, with commas between them. Example: `economy`. |
 | `database_name`      | Optional. Opens a different database, for example one from an old round.            |
 
@@ -163,7 +167,7 @@ the line to your own user yourself. Put a comma at the end of the line above it.
 
 On the Settings page you can:
 
-- change the API key, the Discord webhook and your OpenDominion login
+- change the API key and your OpenDominion login
 - reset the database. This deletes all data, and you cannot undo it.
 
 After you change a setting, stop ODInfo and start it again. The hourly data update uses

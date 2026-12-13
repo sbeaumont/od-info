@@ -6,7 +6,7 @@ from odinfoweb.user import LOCAL_USER
 
 PAGES = [
     '/', '/towncrier', '/stats', '/nwtracker', '/ratios', '/military', '/realmies',
-    '/targets', '/threats', '/stealables', '/settings', '/refdata',
+    '/targets', '/threats', '/stealables', '/settings', '/refdata', '/webhooks',
     '/about', '/about/philosophy', '/about/op-explained', '/about/nw-tracker', '/about/threats',
 ]
 

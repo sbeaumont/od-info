@@ -226,6 +226,7 @@
     <a href="{{ url_for('about') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint in ('about', 'philosophy', 'op_explained') %}w3-blue{% endif %}"><i class="fa fa-info-circle fa-fw"></i>  About</a>
     {% if current_user.is_admin %}
       <a href="{{ url_for('settings') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint in ('settings', 'reset', 'profiler_page') %}w3-blue{% endif %}"><i class="fa fa-cog fa-fw"></i> Settings</a>
+      <a href="{{ url_for('webhooks') }}" class="w3-bar-item w3-button w3-padding {% if request.endpoint == 'webhooks' %}w3-blue{% endif %}"><i class="fa fa-bell fa-fw"></i> Webhooks</a>
     {% endif %}
     <!--a href="#" class="w3-bar-item w3-button w3-padding"><i class="fa fa-bell fa-fw"></i>  News</a>
     <a href="#" class="w3-bar-item w3-button w3-padding"><i class="fa fa-bank fa-fw"></i>  General</a>

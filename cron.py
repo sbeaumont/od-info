@@ -57,6 +57,8 @@ def update_all(config, repo: GameRepository) -> None:
     facade.update_realms()
     logging.info("Updating Town Crier...")
     facade.update_town_crier()
+    logging.info("Sending webhook alerts...")
+    logging.info("Webhook events sent: %s", facade.send_webhook_alerts())
 
 
 if __name__ == '__main__':

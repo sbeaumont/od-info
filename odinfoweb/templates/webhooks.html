@@ -1,0 +1,68 @@
+{% extends "odinfo-base.html" %}
+{% block title %}Webhooks{% endblock %}
+
+{% block content %}
+  <div class="w3-container">
+    <h3>Webhooks</h3>
+    <p>
+      <label>Default webhook</label><br>
+      <input class="w3-input" type="text" name="default_webhook" form="webhooks-form" value="{{ default_webhook }}"
+             placeholder="not set" style="max-width: 500px;">
+    </p>
+    <p>Each rule posts to a Discord channel. A Discord webhook belongs to one channel, so give a rule its own URL
+       to post to its own channel. A rule with no URL uses the default webhook.</p>
+    <p>Cron runs the enabled rules after each update. A rule sends an event once and sends it again only after it
+       stops holding. Tick Always post to send everything a rule finds on every cron run, and
+       "Nothing to report" when it finds nothing.
+       A rule runs when it has a URL of its own or a default webhook.</p>
+    {% if saved %}
+      <div class="w3-panel w3-pale-green"><p>Saved. Cron uses the new settings on its next run.</p></div>
+    {% endif %}
+    {% if sent_rule %}
+      <div class="w3-panel w3-pale-green">
+        <p>{{ sent_count }} {{ 'event' if sent_count == 1 else 'events' }} sent for {{ sent_rule }}.
+           {% if not sent_count %}The rule finds nothing right now.{% endif %}</p>
+      </div>
+    {% endif %}
+
+    <form id="webhooks-form" method="POST" action="{{ url_for('webhooks') }}" autocomplete="off">
+      <div class="table-container">
+        <table class="w3-table w3-striped-dark w3-bordered w3-border">
+          <thead>
+            <tr class="w3-black">
+              <th>On</th><th>Always post</th><th>Rule</th><th>Threshold</th><th>Webhook URL</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rule, settings in rules %}
+              <tr>
+                <td><input type="checkbox" name="{{ rule.name }}.enabled" {{ 'checked' if settings.enabled }}></td>
+                <td><input type="checkbox" name="{{ rule.name }}.always" {{ 'checked' if settings.always }}></td>
+                <td><b>{{ rule.title }}</b><br>{{ rule.description }}</td>
+                <td>
+                  {% if rule.threshold_label %}
+                    <input class="w3-input" type="number" min="{{ rule.threshold_min }}"
+                           name="{{ rule.name }}.threshold" value="{{ settings.threshold }}"
+                           style="max-width: 130px;"><br>
+                    {{ rule.threshold_label }}
+                  {% else %}
+                    <input type="hidden" name="{{ rule.name }}.threshold" value="{{ settings.threshold }}">
+                  {% endif %}
+                </td>
+                <td>
+                  <input class="w3-input" type="text" name="{{ rule.name }}.url" value="{{ settings.url }}"
+                         placeholder="default webhook" style="min-width: 300px;">
+                </td>
+                <td>
+                  <button type="submit" class="w3-button w3-border w3-dark-grey"
+                          formaction="{{ url_for('webhook_send', rule=rule.name) }}">Send now</button>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p><button type="submit" class="w3-button w3-dark-grey">Save</button></p>
+    </form>
+  </div>
+{% endblock %}

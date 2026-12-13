@@ -9,14 +9,14 @@
 
       uv run python check_explanations.py --stamp odinfoweb/templates/nw-tracker-explained.html
 #}
-{% set reviewed_on = '2026-08-13' %}
+{% set reviewed_on = '2026-12-13' %}
 {#- doc-sources
 odinfo/calculators/networthcalculator.py c2e4b62ecd83cd1c
-odinfo/config.py a35eaaf4d3b4bcde
-odinfo/opsdata/ops.py ae6573eeb15e2532
-odinfo/opsdata/updater.py c07d0d1d4b2ff531
-odinfo/services/report_service.py c071b2a5a0b2ab9c
-odinfoweb/viewmodels/about.py c15fb9d78c5e41b5
+odinfo/config.py 8f4dd575fdc1bce3
+odinfo/opsdata/ops.py b052e7204cfd433f
+odinfo/opsdata/updater.py 48de6c143c6f9b45
+odinfo/services/report_service.py 46f1504e3ae994d4
+odinfoweb/viewmodels/about.py f113c5616a4862d0
 -#}
 
 {% block content %}
@@ -34,7 +34,7 @@ odinfoweb/viewmodels/about.py c15fb9d78c5e41b5
   <dl>
     <dt>Who is growing fastest</dt>
     <dd>
-      The <span class="od-term">Top {{ vm.top_bottom_count }}</span> is a threat forming.
+      The <span class="od-term">Top {{ vm.top_count }}</span> is a threat forming.
       Networth climbs when a dominion explores, builds and trains, so the dominions at the
       top of that list are the ones converting a lead into more of a lead. If one of them
       is in your range, that is the one to keep a Clear Sight on.
@@ -45,10 +45,6 @@ odinfoweb/viewmodels/about.py c15fb9d78c5e41b5
       has not moved all period is one nobody is playing. An inactive dominion has probably
       let Ares Call lapse, and its defence is whatever it was last time somebody logged in.
       That makes it a target. Muhaha.
-    </dd>
-    <dd>
-      The Bottom list was added for completeness' sake, but is basically tells you who got hit,
-      which you can also see in the Town Crier. What this does tell you who got hurt the most.
     </dd>
   </dl>
 
@@ -103,14 +99,14 @@ odinfoweb/viewmodels/about.py c15fb9d78c5e41b5
     <dt>Unchanged rows</dt>
     <dd>
       How much of the Unchanged list to show, up to all of it. Top
-      and Bottom are fixed at {{ vm.top_bottom_count }}.
+      is fixed at {{ vm.top_count }}.
     </dd>
     <dt>Send to Discord</dt>
     <dd>
-      Posts all three lists to a configured webhook in secret.txt - if you've set that up.
-      That report always covers
-      {{ vm.discord_period }} hours and always sends {{ vm.top_bottom_count }} rows per
-      list, whatever the page is set to.
+      Posts both lists through the Networth rule on the Webhooks page, which cron also runs after
+      each update. That report always covers
+      {{ vm.discord_period }} hours and sends {{ vm.top_count }} rows per
+      list, or the number set on the Webhooks page, whatever the page is set to.
     </dd>
   </dl>
 

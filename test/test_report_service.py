@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from odinfo.domain.models import Base, Dominion, DominionHistory
 from odinfo.repositories.game import GameRepository
-from odinfo.services.report_service import (BOT_REALM, TOP_BOTTOM_COUNT,
+from odinfo.services.report_service import (BOT_REALM, TOP_NW_COUNT,
                                             ReportService, format_span)
 
 NOW = datetime(2026, 3, 22, 12, 0, 0)
@@ -51,8 +51,7 @@ class ReportServiceTest(unittest.TestCase):
     def test_one_reading_is_not_a_delta(self):
         self.add_dom([(2, 10000)])
         self.assertEqual([], self.service.get_unchanged_nw())
-        self.assertEqual([], self.service.get_top_bot_nw())
-        self.assertEqual([], self.service.get_top_bot_nw(top=False))
+        self.assertEqual([], self.service.get_top_nw())
         self.assertEqual(1, self.service.count_without_delta())
 
     def test_readings_outside_the_window_do_not_count(self):
@@ -65,27 +64,30 @@ class ReportServiceTest(unittest.TestCase):
         self.assertEqual([code], self.codes_in(self.service.get_unchanged_nw()))
         self.assertEqual(0, self.service.count_without_delta())
 
-    def test_growers_and_sinkers_land_in_their_own_table(self):
-        grower = self.add_dom([(10, 10000), (1, 12000)])
-        sinker = self.add_dom([(10, 10000), (1, 9000)])
-        self.assertEqual([grower, sinker], self.codes_in(self.service.get_top_bot_nw()))
-        self.assertEqual([sinker, grower],
-                         self.codes_in(self.service.get_top_bot_nw(top=False)))
+    def test_top_lists_the_biggest_gain_first(self):
+        small = self.add_dom([(10, 10000), (1, 11000)])
+        big = self.add_dom([(10, 10000), (1, 12000)])
+        self.assertEqual([big, small], self.codes_in(self.service.get_top_nw()))
+
+    def test_top_stops_at_the_count_asked(self):
+        for n in range(1, 6):
+            self.add_dom([(10, 10000), (1, 10000 + n)])
+        self.assertEqual(3, len(self.service.get_top_nw(count=3)))
 
     def test_zeroes_never_displace_a_mover(self):
         movers = {self.add_dom([(10, 10000), (1, 10000 + n)])
-                  for n in range(1, TOP_BOTTOM_COUNT + 3)}
+                  for n in range(1, TOP_NW_COUNT + 3)}
         for _ in range(20):
             self.add_dom([(10, 10000), (1, 10000)])
-        top = self.service.get_top_bot_nw(filter_zeroes=True)
-        self.assertEqual(TOP_BOTTOM_COUNT, len(top))
+        top = self.service.get_top_nw(filter_zeroes=True)
+        self.assertEqual(TOP_NW_COUNT, len(top))
         self.assertTrue(set(self.codes_in(top)) <= movers)
 
     def test_bots_are_left_out_of_everything(self):
         self.add_dom([(10, 10000), (1, 12000)], realm=BOT_REALM)
         self.add_dom([(10, 10000), (1, 10000)], realm=BOT_REALM)
         self.add_dom([(1, 10000)], realm=BOT_REALM)
-        self.assertEqual([], self.service.get_top_bot_nw())
+        self.assertEqual([], self.service.get_top_nw())
         self.assertEqual([], self.service.get_unchanged_nw())
         self.assertEqual(0, self.service.count_without_delta())
 

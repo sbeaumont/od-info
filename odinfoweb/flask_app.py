@@ -343,7 +343,7 @@ def stats():
 def nw_tracker(send=None):
     result_of_send = ''
     if send == 'send':
-        result_of_send = facade().send_top_bot_nw_to_discord()
+        result_of_send = f"Sent {facade().send_webhook_rule('networth')} networth tables"
     hours = request.args.get('hours', NW_DEFAULT_PERIOD, type=int)
     if hours not in NW_PERIODS:
         hours = NW_DEFAULT_PERIOD
@@ -352,8 +352,7 @@ def nw_tracker(send=None):
         show = NW_UNCHANGED_DEFAULT
     return render_template('nwtracker.html',
                            pinned_nw=facade().get_pinned_nw(since=hours),
-                           top_nw=facade().get_top_bot_nw(filter_zeroes=True, since=hours),
-                           bot_nw=facade().get_top_bot_nw(top=False, filter_zeroes=True, since=hours),
+                           top_nw=facade().get_top_nw(filter_zeroes=True, since=hours),
                            unchanged_nw=facade().get_unchanged_nw(top=show or None, since=hours),
                            without_delta=facade().count_without_delta(since=hours),
                            periods=NW_PERIODS,
@@ -497,7 +496,7 @@ def cleanup():
     return render_template('cleanup.html', deleted=deleted, hours=OPS_WINDOW_HOURS)
 
 
-SETTINGS_KEYS = ('api_key', 'discord_webhook', 'username', 'password')
+SETTINGS_KEYS = ('api_key', 'username', 'password')
 
 
 @app.route('/settings', methods=['GET', 'POST'])
@@ -514,6 +513,31 @@ def settings():
                            saved=saved,
                            secrets=secrets,
                            is_set={key: key in secrets for key in SETTINGS_KEYS})
+
+
+def webhooks_page(**results):
+    return render_template('webhooks.html',
+                           rules=facade().webhook_rules(),
+                           default_webhook=facade().default_webhook(),
+                           **results)
+
+
+@app.route('/webhooks', methods=['GET', 'POST'])
+@admin_required
+def webhooks():
+    if request.method == 'POST':
+        # An empty field keeps the current value, as on the Settings page.
+        if request.form['default_webhook'].strip():
+            facade().set_default_webhook(request.form['default_webhook'].strip())
+        facade().update_webhook_settings(request.form)
+        return webhooks_page(saved=True)
+    return webhooks_page()
+
+
+@app.route('/webhooks/<rule>/send', methods=['POST'])
+@admin_required
+def webhook_send(rule: str):
+    return webhooks_page(sent_rule=rule, sent_count=facade().send_webhook_rule(rule))
 
 
 def refdata_service() -> RefDataService:

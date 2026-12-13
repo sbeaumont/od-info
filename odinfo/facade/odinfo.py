@@ -14,13 +14,15 @@ from typing import Callable
 
 from odinfo.calculators.military import MilitaryCalculator
 from odinfo.calculators.networthcalculator import get_networth_deltas
-from odinfo.config import Config, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN, THREAT_MAX_TRIGGERS
+from odinfo.config import (Config, OPS_WINDOW_HOURS, POTENTIAL_THREAT_MARGIN, SECRET_FILE, THREAT_MAX_TRIGGERS,
+                           executable_path, write_secrets)
 from odinfo.repositories.game import GameRepository
 from odinfo.domain.models import Dominion, MyDominion
 from odinfo.timeutils import hours_since, add_duration, current_od_time
 from odinfo.facade.awardstats import AwardStats
 from odinfo.facade.cache import FacadeCache
 from odinfo.opsdata.updater import query_stealables
+from odinfo.services.alert_service import AlertService, Rule, RuleSettings
 from odinfo.services.od_api import ODApi
 from odinfo.services.od_session import ODSession
 from odinfo.services.military_service import MilitaryService
@@ -45,6 +47,7 @@ class ODInfoFacade(object):
         self._update_service = UpdateService(config, repo, lambda: self.od_session, lambda: self.od_api)
         self._report_service = ReportService(repo)
         self._military_service = MilitaryService(repo)
+        self._alert_service = AlertService(config, repo, self._report_service, self._military_service)
         self._update_service.initialize_if_empty()
 
     def clear_cache(self):
@@ -133,9 +136,31 @@ class ODInfoFacade(object):
 
     # ---------------------------------------- COMMANDS - Send out information
 
-    def send_top_bot_nw_to_discord(self):
-        """Send networth change reports to Discord."""
-        return self._report_service.send_top_bot_nw_to_discord()
+    def send_webhook_alerts(self) -> dict[str, int]:
+        """Run every enabled webhook rule and send what is due. The events sent, by rule."""
+        return self._alert_service.send_due()
+
+    def send_webhook_rule(self, name: str) -> int:
+        """Send everything one webhook rule finds now, whatever its settings say. The events sent."""
+        return self._alert_service.send_now(name)
+
+    def update_webhook_settings(self, form):
+        """Save the settings of the webhook rules from the Webhooks page."""
+        self._alert_service.update_settings(form)
+
+    def webhook_rules(self) -> list[tuple[Rule, RuleSettings]]:
+        """Every webhook rule with its settings."""
+        settings = self._alert_service.settings()
+        return [(rule, settings[name]) for name, rule in self._alert_service.rules.items()]
+
+    def default_webhook(self) -> str:
+        """The webhook URL from secret.txt for the rules that have none of their own."""
+        return self._config.discord_webhook or ''
+
+    def set_default_webhook(self, url: str) -> None:
+        """Write the default webhook URL to secret.txt and use it from now on."""
+        write_secrets(executable_path(SECRET_FILE), {'discord_webhook': url})
+        self._config.discord_webhook = url
 
     # ---------------------------------------- QUERIES - Single Dominion
 
@@ -308,9 +333,9 @@ class ODInfoFacade(object):
         """Networth rows of the pinned dominions."""
         return self._report_service.get_pinned_nw(since=since)
 
-    def get_top_bot_nw(self, top=True, filter_zeroes=False, since: int = 12):
-        """Get top or bottom networth changers."""
-        return self._report_service.get_top_bot_nw(top, filter_zeroes, since=since)
+    def get_top_nw(self, filter_zeroes=False, since: int = 12):
+        """Get the top networth gainers."""
+        return self._report_service.get_top_nw(filter_zeroes, since=since)
 
     def count_without_delta(self, since: int = 12) -> int:
         """How many dominions have too few readings to report a networth delta for."""

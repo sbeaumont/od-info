@@ -34,13 +34,19 @@ WEB_PORT = 5042
 
 # What the Networth Tracker offers to look at: the periods it can measure a delta over,
 # and how many Unchanged rows to list. 0 means every row. The defaults are what the page
-# and the Discord report use when nobody says otherwise. Top and Bottom have a fixed
-# length that the report service decides, since those are reports rather than a browse.
+# and the Discord report use when nobody says otherwise. Top has a fixed length that
+# the report service decides.
 
 NW_PERIODS = (12, 24, 36, 48)
 NW_DEFAULT_PERIOD = 12
 NW_ROW_COUNTS = (10, 25, 50, 0)
 NW_UNCHANGED_DEFAULT = 50
+
+# The dominions the Top OP webhook lists.
+WEBHOOK_TOP_OP_COUNT = 5
+WEBHOOK_HELD_BY_COUNT = 5
+# The hours before the end of Ares at which the webhook gives its last warning.
+ARES_LAST_WARNING_HOURS = 1
 
 # The most dominions that may have to send before an attacker on the Threats page is set free.
 THREAT_MAX_TRIGGERS = 2
@@ -57,6 +63,7 @@ OUT_DIR = './out'
 OPS_DATA_DIR = 'opsdata'
 DATA_DIR = 'data'
 SECRET_FILE = f'{INSTANCE_DIR}/secret.txt'
+ALERTS_FILE = f'{INSTANCE_DIR}/alerts.json'
 USERS_FILE = f'{INSTANCE_DIR}/users.json'
 
 # Game data comes in two copies. The baseline ships with the application and is a plain

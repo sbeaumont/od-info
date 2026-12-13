@@ -480,6 +480,15 @@ class War(Base):
         return self.active_at <= tick_time and (self.inactive_at is None or self.inactive_at > tick_time)
 
 
+class WebhookEvent(Base):
+    """An event a webhook rule has sent and that still holds, so the rule does not send it again."""
+    __tablename__ = 'WebhookEvent'
+
+    rule: Mapped[str] = mapped_column(String(40), primary_key=True)
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime)
+
+
 class MyDominion(Base):
     """The dominion of the API key, and the round it plays in."""
     __tablename__ = 'MyDominion'
